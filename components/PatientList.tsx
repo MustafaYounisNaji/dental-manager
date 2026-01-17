@@ -21,7 +21,8 @@ import {
   Phone,
   UserRound,
   IdCard,
-  ChevronLeft
+  ChevronLeft,
+  HeartPulse
 } from 'lucide-react';
 import { Patient, Appointment } from '../types';
 
@@ -37,11 +38,6 @@ interface PatientListProps {
   initialOpenAddModal?: boolean;
   onModalOpened?: () => void;
 }
-
-const COMMON_CONDITIONS = {
-  "أمراض جهازية": ["ارتفاع ضغط الدم", "السكري", "أمراض القلب", "الربو"],
-  "الحساسية": ["حساسية البنسلين", "حساسية اللاتكس"]
-};
 
 const PatientList: React.FC<PatientListProps> = ({ 
   patients, 
@@ -62,8 +58,10 @@ const PatientList: React.FC<PatientListProps> = ({
   
   const [isAddPatientModalOpen, setIsAddPatientModalOpen] = useState(false);
   const [isTreatmentModalOpen, setIsTreatmentModalOpen] = useState(false);
+  const [isAddConditionModalOpen, setIsAddConditionModalOpen] = useState(false);
   const [activeTooth, setActiveTooth] = useState<number | null>(null);
 
+  const [newCondition, setNewCondition] = useState({ type: 'حالة مزمنة', name: '' });
   const [newPatientData, setNewPatientData] = useState({
     name: '', phone: '', age: '', gender: 'ذكر' as 'ذكر' | 'أنثى'
   });
@@ -73,10 +71,12 @@ const PatientList: React.FC<PatientListProps> = ({
   });
 
   useEffect(() => {
-    if (selectedPatient && !patients.find(p => String(p.id) === String(selectedPatient.id))) {
-      setSelectedPatient(null);
+    if (selectedPatient) {
+      const updated = patients.find(p => String(p.id) === String(selectedPatient.id));
+      if (updated) setSelectedPatient(updated);
+      else setSelectedPatient(null);
     }
-  }, [patients, selectedPatient]);
+  }, [patients]);
 
   useEffect(() => {
     if (initialOpenAddModal) {
@@ -124,6 +124,22 @@ const PatientList: React.FC<PatientListProps> = ({
     onAddPatient(patient);
     setIsAddPatientModalOpen(false);
     setNewPatientData({ name: '', phone: '', age: '', gender: 'ذكر' });
+  };
+
+  const handleAddCondition = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!selectedPatient || !onUpdatePatient || !newCondition.name.trim()) return;
+
+    const updatedPatient = { ...selectedPatient };
+    if (newCondition.type === 'حالة مزمنة') {
+      updatedPatient.chronicConditions = [...(updatedPatient.chronicConditions || []), newCondition.name];
+    } else {
+      updatedPatient.allergies = [...(updatedPatient.allergies || []), newCondition.name];
+    }
+
+    onUpdatePatient(updatedPatient);
+    setIsAddConditionModalOpen(false);
+    setNewCondition({ type: 'حالة مزمنة', name: '' });
   };
 
   const handleToothClick = (num: number) => {
@@ -205,44 +221,74 @@ const PatientList: React.FC<PatientListProps> = ({
   if (selectedPatient) {
     return (
       <div className="space-y-6 animate-in fade-in duration-500" dir="rtl">
+        {/* Profile Header */}
         <div className="flex items-center justify-between mb-4 flex-wrap gap-4">
-          <div className="flex items-center gap-4">
-            <button onClick={() => setSelectedPatient(null)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors text-slate-500">
-              <ArrowRight className="w-6 h-6" />
-            </button>
-            <div className="text-right">
-              <div className="flex items-center gap-2">
-                <h2 className="text-2xl font-bold">{selectedPatient.name}</h2>
-                <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${selectedPatient.gender === 'ذكر' ? 'bg-blue-100 text-blue-600' : 'bg-pink-100 text-pink-600'}`}>{selectedPatient.gender}</span>
-              </div>
-              <div className="flex items-center gap-2 mt-1">
-                <IdCard className="w-3.5 h-3.5 text-teal-600" />
-                <p className="text-sm text-teal-600 font-bold">ملف رقم #{10000 + parseInt(selectedPatient.id)}</p>
+          <div className="flex items-center gap-8">
+            <div className="flex items-center gap-4">
+              <button onClick={() => setSelectedPatient(null)} className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-full transition-colors text-slate-500">
+                <ArrowRight className="w-6 h-6" />
+              </button>
+              <div className="text-right">
+                <div className="flex items-center gap-2">
+                  <h2 className="text-2xl font-bold">{selectedPatient.name}</h2>
+                  <span className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${selectedPatient.gender === 'ذكر' ? 'bg-blue-100 text-blue-600' : 'bg-pink-100 text-pink-600'}`}>{selectedPatient.gender}</span>
+                </div>
+                <div className="flex items-center gap-2 mt-1">
+                  <IdCard className="w-3.5 h-3.5 text-teal-600" />
+                  <p className="text-sm text-teal-600 font-bold">ملف رقم #{10000 + parseInt(selectedPatient.id)}</p>
+                </div>
               </div>
             </div>
+
+            {/* Tabs moved to the Right (Next to name) */}
+            <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl">
+              <button onClick={() => setActiveProfileTab('file')} className={`px-6 py-2 rounded-xl text-sm font-bold ${activeProfileTab === 'file' ? 'bg-white dark:bg-slate-700 text-teal-600 shadow-sm' : 'text-slate-400'}`}>الملف الطبي</button>
+              <button onClick={() => setActiveProfileTab('visits')} className={`px-6 py-2 rounded-xl text-sm font-bold ${activeProfileTab === 'visits' ? 'bg-white dark:bg-slate-700 text-teal-600 shadow-sm' : 'text-slate-400'}`}>الزيارات</button>
+            </div>
           </div>
+
           <div className="flex items-center gap-3">
              <button onClick={() => handleDelete(selectedPatient.id)} className="flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-50 rounded-xl transition-all border border-red-100 font-bold text-sm">
                 <UserX className="w-4 h-4" />
                 <span>حذف المريض</span>
              </button>
-             <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl">
-                <button onClick={() => setActiveProfileTab('visits')} className={`px-6 py-2 rounded-xl text-sm font-bold ${activeProfileTab === 'visits' ? 'bg-white dark:bg-slate-700 text-teal-600 shadow-sm' : 'text-slate-400'}`}>الزيارات</button>
-                <button onClick={() => setActiveProfileTab('file')} className={`px-6 py-2 rounded-xl text-sm font-bold ${activeProfileTab === 'file' ? 'bg-white dark:bg-slate-700 text-teal-600 shadow-sm' : 'text-slate-400'}`}>الملف الطبي</button>
-             </div>
           </div>
         </div>
 
         {activeProfileTab === 'file' ? (
+          /* Profile Content - Swapped columns (Alerts on the Right) */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
+            {/* Alerts and Contacts Column - Right side (First in RTL grid) */}
             <div className="lg:col-span-4 space-y-6">
                <div className="p-6 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
-                  <h3 className="text-lg font-bold mb-4 flex items-center justify-end gap-2">التنبيهات والتحذيرات <ShieldAlert className="text-red-500" /></h3>
-                  <div className="flex flex-wrap justify-end gap-2">
-                    {selectedPatient.allergies.map((a, i) => <span key={i} className="px-3 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-bold">{a}</span>)}
-                    {selectedPatient.allergies.length === 0 && <p className="text-slate-400 text-sm">لا توجد سجلات حساسية</p>}
+                  <div className="flex items-center justify-between mb-4">
+                    <button 
+                      onClick={() => setIsAddConditionModalOpen(true)}
+                      className="p-1.5 bg-emerald-50 text-emerald-600 rounded-lg hover:bg-emerald-100 transition-colors"
+                      title="إضافة تاريخ مرضي"
+                    >
+                      <Plus className="w-4 h-4" />
+                    </button>
+                    <h3 className="text-lg font-bold flex items-center gap-2">التنبيهات والتحذيرات <ShieldAlert className="text-red-500 w-5 h-5" /></h3>
+                  </div>
+                  <div className="space-y-4">
+                    <div>
+                      <p className="text-[10px] text-slate-400 font-black mb-2 uppercase tracking-widest text-right">الحالات المزمنة</p>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {selectedPatient.chronicConditions?.map((c, i) => <span key={i} className="px-3 py-1 bg-blue-50 text-blue-600 rounded-lg text-xs font-bold">{c}</span>)}
+                        {(!selectedPatient.chronicConditions || selectedPatient.chronicConditions.length === 0) && <p className="text-slate-300 text-[10px] font-bold">لا توجد حالات مسجلة</p>}
+                      </div>
+                    </div>
+                    <div className="pt-4 border-t border-slate-50 dark:border-slate-700">
+                      <p className="text-[10px] text-slate-400 font-black mb-2 uppercase tracking-widest text-right">سجل الحساسية</p>
+                      <div className="flex flex-wrap justify-end gap-2">
+                        {selectedPatient.allergies.map((a, i) => <span key={i} className="px-3 py-1 bg-red-50 text-red-600 rounded-lg text-xs font-bold">{a}</span>)}
+                        {selectedPatient.allergies.length === 0 && <p className="text-slate-300 text-[10px] font-bold">لا توجد حساسية مسجلة</p>}
+                      </div>
+                    </div>
                   </div>
                </div>
+               
                <div className="p-6 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
                   <h3 className="text-lg font-bold mb-4 flex items-center justify-end gap-2">معلومات التواصل <Phone className="text-blue-500 w-5 h-5" /></h3>
                   <div className="space-y-3 text-right">
@@ -257,6 +303,8 @@ const PatientList: React.FC<PatientListProps> = ({
                   </div>
                </div>
             </div>
+
+            {/* Treatment History Column - Left side */}
             <div className="lg:col-span-8 p-8 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
                <h3 className="text-xl font-bold mb-6 flex items-center justify-end gap-2">تاريخ العلاجات السابقة <History className="text-indigo-500" /></h3>
                <div className="space-y-4">
@@ -272,6 +320,7 @@ const PatientList: React.FC<PatientListProps> = ({
             </div>
           </div>
         ) : (
+          /* Visits Tab */
           <div className="space-y-8">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="p-6 bg-white dark:bg-slate-800 rounded-2xl border text-center border-slate-100 shadow-sm"><p className="text-xs text-slate-400 font-bold mb-1">المبلغ الكلي</p><p className="text-2xl font-black">{formatCurrency(financialSummary.total)}</p></div>
@@ -307,6 +356,48 @@ const PatientList: React.FC<PatientListProps> = ({
           </div>
         )}
 
+        {/* Modal: Add Medical History Condition */}
+        {isAddConditionModalOpen && (
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
+            <div className="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95">
+               <header className="bg-emerald-600 p-6 text-white flex items-center justify-between">
+                  <h3 className="text-lg font-bold flex items-center gap-2"><HeartPulse className="w-5 h-5" /> إضافة تاريخ مرضي</h3>
+                  <button onClick={() => setIsAddConditionModalOpen(false)} className="p-2 hover:bg-white/20 rounded-xl transition-colors"><X className="w-6 h-6" /></button>
+               </header>
+               <form onSubmit={handleAddCondition} className="p-8 space-y-4">
+                  <div className="space-y-1 text-right">
+                    <label className="text-sm font-bold">نوع السجل</label>
+                    <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-xl">
+                      <button 
+                        type="button" 
+                        onClick={() => setNewCondition({...newCondition, type: 'حالة مزمنة'})}
+                        className={`py-2 rounded-lg text-xs font-bold transition-all ${newCondition.type === 'حالة مزمنة' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400'}`}
+                      >حالة مزمنة</button>
+                      <button 
+                        type="button" 
+                        onClick={() => setNewCondition({...newCondition, type: 'حساسية'})}
+                        className={`py-2 rounded-lg text-xs font-bold transition-all ${newCondition.type === 'حساسية' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400'}`}
+                      >حساسية</button>
+                    </div>
+                  </div>
+                  <div className="space-y-1 text-right">
+                    <label className="text-sm font-bold">اسم الحالة / المادة</label>
+                    <input 
+                      type="text" 
+                      required 
+                      placeholder="مثال: سكري، ضغط، بنسلين..." 
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 outline-none text-right font-bold" 
+                      value={newCondition.name} 
+                      onChange={e => setNewCondition({...newCondition, name: e.target.value})} 
+                    />
+                  </div>
+                  <div className="pt-4"><button type="submit" className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-emerald-700 transition-all active:scale-95">إضافة للملف</button></div>
+               </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Treatment for tooth */}
         {isTreatmentModalOpen && (
           <div className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
             <div className="bg-white dark:bg-slate-800 w-full max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95">
