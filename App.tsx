@@ -94,12 +94,11 @@ const App: React.FC = () => {
   }, []);
 
   const deletePatient = useCallback((id: string) => {
-    if (window.confirm('هل أنت متأكد من حذف هذا المريض؟ سيتم حذف جميع سجلاته الطبية والمواعيد والحسابات المرتبطة به نهائياً.')) {
-      setPatients(prev => prev.filter(p => String(p.id) !== String(id)));
-      setAppointments(prev => prev.filter(a => String(a.patientId) !== String(id)));
-      setTransactions(prev => prev.filter(t => String(t.patientId) !== String(id)));
-      setLabOrders(prev => prev.filter(l => String(l.patientId) !== String(id)));
-    }
+    // تم نقل التأكيد إلى داخل مكون PatientList لتحسين تجربة المستخدم
+    setPatients(prev => prev.filter(p => String(p.id) !== String(id)));
+    setAppointments(prev => prev.filter(a => String(a.patientId) !== String(id)));
+    setTransactions(prev => prev.filter(t => String(t.patientId) !== String(id)));
+    setLabOrders(prev => prev.filter(l => String(l.patientId) !== String(id)));
   }, []);
 
   const addAppointment = useCallback((newApp: Appointment) => {

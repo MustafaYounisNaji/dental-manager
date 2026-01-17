@@ -5,24 +5,20 @@ import {
   UserPlus, 
   Calendar, 
   Trash2,
-  Edit2,
-  FileText,
   ArrowRight,
   ShieldAlert,
   History,
   Settings as SettingsIcon,
   Plus,
   X,
-  Check,
-  Printer,
-  Wallet,
   UserX,
   FolderHeart,
   Phone,
   UserRound,
   IdCard,
-  ChevronLeft,
-  HeartPulse
+  HeartPulse,
+  Activity,
+  AlertTriangle
 } from 'lucide-react';
 import { Patient, Appointment } from '../types';
 
@@ -38,6 +34,22 @@ interface PatientListProps {
   initialOpenAddModal?: boolean;
   onModalOpened?: () => void;
 }
+
+const TREATMENT_OPTIONS = [
+  "حشو تجميلي",
+  "حشو جذور",
+  "خلع بسيط",
+  "خلع جراحي",
+  "تنظيف وتلميع",
+  "تبييض أسنان",
+  "زراعة أسنان",
+  "تقويم أسنان",
+  "جسر (Bridge)",
+  "تاج (Crown)",
+  "فينير (Veneers)",
+  "علاج لثة",
+  "فحص دوري"
+];
 
 const PatientList: React.FC<PatientListProps> = ({ 
   patients, 
@@ -59,6 +71,9 @@ const PatientList: React.FC<PatientListProps> = ({
   const [isAddPatientModalOpen, setIsAddPatientModalOpen] = useState(false);
   const [isTreatmentModalOpen, setIsTreatmentModalOpen] = useState(false);
   const [isAddConditionModalOpen, setIsAddConditionModalOpen] = useState(false);
+  const [isDeleteConfirmOpen, setIsDeleteConfirmOpen] = useState(false);
+  const [patientIdToDelete, setPatientIdToDelete] = useState<string | null>(null);
+  
   const [activeTooth, setActiveTooth] = useState<number | null>(null);
 
   const [newCondition, setNewCondition] = useState({ type: 'حالة مزمنة', name: '' });
@@ -67,7 +82,7 @@ const PatientList: React.FC<PatientListProps> = ({
   });
 
   const [newVisitData, setNewVisitData] = useState({
-    treatment: '', cost: '', paid: '', notes: ''
+    treatment: TREATMENT_OPTIONS[0], cost: '', paid: '', notes: ''
   });
 
   useEffect(() => {
@@ -104,6 +119,18 @@ const PatientList: React.FC<PatientListProps> = ({
     const paid = patientVisits.reduce((acc, v) => acc + (v.paidAmount || 0), 0);
     return { total, paid, remaining: total - paid };
   }, [patientVisits]);
+
+  const treatedTeeth = useMemo(() => {
+    if (!selectedPatient) return new Set<number>();
+    const teeth = new Set<number>();
+    selectedPatient.pastTreatments.forEach(t => {
+      if (t.toothNumber) teeth.add(t.toothNumber);
+    });
+    patientVisits.forEach(v => {
+      if (v.status === 'تم' && v.toothNumber) teeth.add(v.toothNumber);
+    });
+    return teeth;
+  }, [selectedPatient, patientVisits]);
 
   const handleAddPatientSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -150,7 +177,10 @@ const PatientList: React.FC<PatientListProps> = ({
 
   const handleSaveVisit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!selectedPatient || !onAddAppointment) return;
+    if (!selectedPatient || !onAddAppointment || !onUpdatePatient) return;
+    
+    const toothNum = activeTooth || undefined;
+    
     const newApp: Appointment = {
       id: Math.random().toString(36).substr(2, 9),
       patientId: selectedPatient.id,
@@ -162,16 +192,45 @@ const PatientList: React.FC<PatientListProps> = ({
       status: 'تم',
       cost: parseFloat(newVisitData.cost) || 0,
       paidAmount: parseFloat(newVisitData.paid) || 0,
+      toothNumber: toothNum
     };
+    
     onAddAppointment(newApp);
+
+    const updatedPatient: Patient = {
+      ...selectedPatient,
+      pastTreatments: [
+        ...selectedPatient.pastTreatments,
+        {
+          id: `pt-${Date.now()}`,
+          date: new Date().toISOString().split('T')[0],
+          procedure: newVisitData.treatment,
+          notes: newVisitData.notes,
+          doctor: 'د. علي الكرخي',
+          toothNumber: toothNum
+        }
+      ]
+    };
+    onUpdatePatient(updatedPatient);
+
     setIsTreatmentModalOpen(false);
     setActiveTooth(null);
-    setNewVisitData({ treatment: '', cost: '', paid: '', notes: '' });
+    setNewVisitData({ treatment: TREATMENT_OPTIONS[0], cost: '', paid: '', notes: '' });
   };
 
-  const handleDelete = (id: string) => {
-    if (onDeletePatient) {
-      onDeletePatient(id);
+  const confirmDelete = (id: string) => {
+    setPatientIdToDelete(id);
+    setIsDeleteConfirmOpen(true);
+  };
+
+  const executeDelete = () => {
+    if (patientIdToDelete && onDeletePatient) {
+      onDeletePatient(patientIdToDelete);
+      setIsDeleteConfirmOpen(false);
+      setPatientIdToDelete(null);
+      if (selectedPatient && selectedPatient.id === patientIdToDelete) {
+        setSelectedPatient(null);
+      }
     }
   };
 
@@ -188,31 +247,51 @@ const PatientList: React.FC<PatientListProps> = ({
             {currentUpper.map((side, sIdx) => (
               <div key={`u-${sIdx}`} className="flex gap-2">
                 {side.map(t => (
-                  <button key={t} type="button" onClick={() => handleToothClick(t)} className="w-10 h-12 flex flex-col items-center justify-center border-2 rounded-t-xl bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-400 hover:border-teal-300 transition-all shadow-sm">
+                  <button 
+                    key={t}
+                    type="button" 
+                    onClick={() => handleToothClick(t)} 
+                    className={`w-10 h-12 flex flex-col items-center justify-center border-2 rounded-t-xl transition-all shadow-sm ${
+                      treatedTeeth.has(t) 
+                      ? 'bg-blue-600 border-blue-400 text-white shadow-lg shadow-blue-200' 
+                      : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-400 hover:border-teal-300'
+                    }`}
+                  >
                     <span className="text-[10px] font-black">{t}</span>
-                    <div className="w-4 h-4 rounded-full border border-current mt-1"></div>
+                    <div className={`w-4 h-4 rounded-full border border-current mt-1 ${treatedTeeth.has(t) ? 'bg-white/30' : ''}`}></div>
                   </button>
                 ))}
               </div>
             ))}
           </div>
-          <p className="text-[10px] font-bold text-slate-400">الفك العلوي</p>
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">الفك العلوي</p>
         </div>
-        <div className="h-px bg-slate-100 dark:bg-slate-700 w-full"></div>
+        <div className="h-px bg-slate-100 dark:bg-slate-700 w-full relative">
+           <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 bg-white dark:bg-slate-800 px-4 text-[8px] font-bold text-slate-300">خط الإطباق</div>
+        </div>
         <div className="flex flex-col items-center gap-4">
           <div className="flex justify-center gap-4 w-full overflow-x-auto pb-2">
             {currentLower.map((side, sIdx) => (
               <div key={`l-${sIdx}`} className="flex gap-2">
                 {side.map(t => (
-                  <button key={t} type="button" onClick={() => handleToothClick(t)} className="w-10 h-12 flex flex-col items-center justify-center border-2 rounded-b-xl bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-400 hover:border-teal-300 transition-all shadow-sm">
-                    <div className="w-4 h-4 rounded-full border border-current mb-1"></div>
+                  <button 
+                    key={t}
+                    type="button" 
+                    onClick={() => handleToothClick(t)} 
+                    className={`w-10 h-12 flex flex-col items-center justify-center border-2 rounded-b-xl transition-all shadow-sm ${
+                      treatedTeeth.has(t) 
+                      ? 'bg-blue-600 border-blue-400 text-white shadow-lg shadow-blue-200' 
+                      : 'bg-white dark:bg-slate-700 border-slate-200 dark:border-slate-600 text-slate-400 hover:border-teal-300'
+                    }`}
+                  >
+                    <div className={`w-4 h-4 rounded-full border border-current mb-1 ${treatedTeeth.has(t) ? 'bg-white/30' : ''}`}></div>
                     <span className="text-[10px] font-black">{t}</span>
                   </button>
                 ))}
               </div>
             ))}
           </div>
-          <p className="text-[10px] font-bold text-slate-400">الفك السفلي</p>
+          <p className="text-[10px] font-bold text-slate-400 uppercase tracking-widest">الفك السفلي</p>
         </div>
       </div>
     );
@@ -240,7 +319,6 @@ const PatientList: React.FC<PatientListProps> = ({
               </div>
             </div>
 
-            {/* Tabs moved to the Right (Next to name) */}
             <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-800 rounded-2xl">
               <button onClick={() => setActiveProfileTab('file')} className={`px-6 py-2 rounded-xl text-sm font-bold ${activeProfileTab === 'file' ? 'bg-white dark:bg-slate-700 text-teal-600 shadow-sm' : 'text-slate-400'}`}>الملف الطبي</button>
               <button onClick={() => setActiveProfileTab('visits')} className={`px-6 py-2 rounded-xl text-sm font-bold ${activeProfileTab === 'visits' ? 'bg-white dark:bg-slate-700 text-teal-600 shadow-sm' : 'text-slate-400'}`}>الزيارات</button>
@@ -248,7 +326,7 @@ const PatientList: React.FC<PatientListProps> = ({
           </div>
 
           <div className="flex items-center gap-3">
-             <button onClick={() => handleDelete(selectedPatient.id)} className="flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-50 rounded-xl transition-all border border-red-100 font-bold text-sm">
+             <button onClick={() => confirmDelete(selectedPatient.id)} className="flex items-center gap-2 px-4 py-2 text-red-500 hover:bg-red-50 rounded-xl transition-all border border-red-100 font-bold text-sm">
                 <UserX className="w-4 h-4" />
                 <span>حذف المريض</span>
              </button>
@@ -256,9 +334,7 @@ const PatientList: React.FC<PatientListProps> = ({
         </div>
 
         {activeProfileTab === 'file' ? (
-          /* Profile Content - Swapped columns (Alerts on the Right) */
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-            {/* Alerts and Contacts Column - Right side (First in RTL grid) */}
             <div className="lg:col-span-4 space-y-6">
                <div className="p-6 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
                   <div className="flex items-center justify-between mb-4">
@@ -304,15 +380,19 @@ const PatientList: React.FC<PatientListProps> = ({
                </div>
             </div>
 
-            {/* Treatment History Column - Left side */}
             <div className="lg:col-span-8 p-8 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 dark:border-slate-700 shadow-sm">
                <h3 className="text-xl font-bold mb-6 flex items-center justify-end gap-2">تاريخ العلاجات السابقة <History className="text-indigo-500" /></h3>
-               <div className="space-y-4">
+               <div className="space-y-4 max-h-[600px] overflow-y-auto no-scrollbar">
                   {selectedPatient.pastTreatments.map(t => (
-                    <div key={t.id} className="p-5 bg-slate-50 dark:bg-slate-900/40 rounded-2xl border border-slate-100 dark:border-slate-700 text-right">
-                       <p className="font-black mb-1">{t.procedure}</p>
+                    <div key={t.id} className="p-5 bg-slate-50 dark:bg-slate-900/40 rounded-2xl border border-slate-100 dark:border-slate-700 text-right group hover:border-teal-300 transition-all">
+                       <div className="flex items-center justify-between mb-1">
+                          <span className="text-[10px] text-slate-400 font-mono">{t.date}</span>
+                          <p className="font-black text-slate-800 dark:text-white flex items-center gap-2">
+                            {t.toothNumber && <span className="w-5 h-5 bg-teal-600 text-white rounded-md flex items-center justify-center text-[10px]">#{t.toothNumber}</span>}
+                            {t.procedure}
+                          </p>
+                       </div>
                        <p className="text-sm text-slate-500">{t.notes}</p>
-                       <p className="text-[10px] text-teal-600 font-bold mt-2">الطبيب: {t.doctor}</p>
                     </div>
                   ))}
                   {selectedPatient.pastTreatments.length === 0 && <div className="text-center py-10 text-slate-400">لا توجد سجلات علاج سابقة</div>}
@@ -320,37 +400,51 @@ const PatientList: React.FC<PatientListProps> = ({
             </div>
           </div>
         ) : (
-          /* Visits Tab */
           <div className="space-y-8">
             <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
               <div className="p-6 bg-white dark:bg-slate-800 rounded-2xl border text-center border-slate-100 shadow-sm"><p className="text-xs text-slate-400 font-bold mb-1">المبلغ الكلي</p><p className="text-2xl font-black">{formatCurrency(financialSummary.total)}</p></div>
               <div className="p-6 bg-white dark:bg-slate-800 rounded-2xl border text-center border-slate-100 shadow-sm"><p className="text-xs text-slate-400 font-bold mb-1">المدفوع</p><p className="text-2xl font-black text-emerald-500">{formatCurrency(financialSummary.paid)}</p></div>
               <div className="p-6 bg-white dark:bg-slate-800 rounded-2xl border text-center border-slate-100 shadow-sm"><p className="text-xs text-slate-400 font-bold mb-1">المتبقي</p><p className="text-2xl font-black text-red-500">{formatCurrency(financialSummary.remaining)}</p></div>
             </div>
+            
             <div className="p-8 bg-white dark:bg-slate-800 rounded-3xl border border-slate-100 shadow-sm">
                <div className="flex justify-between items-center mb-6">
-                  <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-700 rounded-xl"><button onClick={() => setIsPermanent(false)} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${!isPermanent ? 'bg-white text-teal-600 shadow-sm' : 'text-slate-400'}`}>لبنية</button><button onClick={() => setIsPermanent(true)} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${isPermanent ? 'bg-white text-teal-600 shadow-sm' : 'text-slate-400'}`}>دائمة</button></div>
-                  <h3 className="text-xl font-bold">خريطة الأسنان والزيارات</h3>
+                  <div className="flex gap-1 p-1 bg-slate-100 dark:bg-slate-700 rounded-xl">
+                    <button onClick={() => setIsPermanent(false)} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${!isPermanent ? 'bg-white text-teal-600 shadow-sm' : 'text-slate-400'}`}>لبنية</button>
+                    <button onClick={() => setIsPermanent(true)} className={`px-4 py-1.5 rounded-lg text-xs font-bold transition-all ${isPermanent ? 'bg-white text-teal-600 shadow-sm' : 'text-slate-400'}`}>دائمة</button>
+                  </div>
+                  <h3 className="text-xl font-bold flex items-center gap-2">خريطة الأسنان التفاعلية <Activity className="text-teal-500 w-5 h-5" /></h3>
                </div>
                {renderToothChart()}
-               <div className="mt-8 border-t pt-8 overflow-x-auto">
-                  <table className="w-full text-right border-collapse min-w-[600px]">
-                    <thead>
-                      <tr className="border-b text-slate-400 text-xs uppercase font-bold text-right"><th className="pb-4">التاريخ</th><th className="pb-4">العلاج</th><th className="pb-4">المبلغ</th><th className="pb-4">المدفوع</th><th className="pb-4 text-left">الإجراء</th></tr>
-                    </thead>
-                    <tbody className="divide-y">
-                      {patientVisits.map(v => (
-                        <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
-                          <td className="py-4 text-sm">{v.date}</td>
-                          <td className="py-4 font-bold text-teal-600">{v.treatment}</td>
-                          <td className="py-4 font-bold">{v.cost}</td>
-                          <td className="py-4 text-emerald-500 font-bold">{v.paidAmount}</td>
-                          <td className="py-4 text-left"><button className="p-2 text-red-400 hover:bg-red-50 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button></td>
+               
+               <div className="mt-8 border-t pt-8">
+                  <h4 className="text-lg font-bold mb-4 text-right">سجل الزيارات والحسابات</h4>
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-right border-collapse min-w-[600px]">
+                      <thead>
+                        <tr className="border-b text-slate-400 text-xs uppercase font-bold text-right">
+                          <th className="pb-4">التاريخ</th>
+                          <th className="pb-4">السن</th>
+                          <th className="pb-4">العلاج</th>
+                          <th className="pb-4">المبلغ</th>
+                          <th className="pb-4">المدفوع</th>
+                          <th className="pb-4 text-left">الإجراء</th>
                         </tr>
-                      ))}
-                      {patientVisits.length === 0 && <tr><td colSpan={5} className="text-center py-10 text-slate-400 font-bold">لم يتم تسجيل زيارات حالية</td></tr>}
-                    </tbody>
-                  </table>
+                      </thead>
+                      <tbody className="divide-y">
+                        {patientVisits.map(v => (
+                          <tr key={v.id} className="hover:bg-slate-50 dark:hover:bg-slate-700/50 transition-colors">
+                            <td className="py-4 text-sm font-mono">{v.date}</td>
+                            <td className="py-4 font-bold text-slate-400">#{v.toothNumber || '-'}</td>
+                            <td className="py-4 font-bold text-teal-600">{v.treatment}</td>
+                            <td className="py-4 font-bold">{v.cost}</td>
+                            <td className="py-4 text-emerald-500 font-bold">{v.paidAmount}</td>
+                            <td className="py-4 text-left"><button className="p-2 text-red-400 hover:bg-red-50 rounded-lg transition-colors"><Trash2 className="w-4 h-4" /></button></td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
                </div>
             </div>
           </div>
@@ -366,33 +460,47 @@ const PatientList: React.FC<PatientListProps> = ({
                </header>
                <form onSubmit={handleAddCondition} className="p-8 space-y-4">
                   <div className="space-y-1 text-right">
-                    <label className="text-sm font-bold">نوع السجل</label>
-                    <div className="grid grid-cols-2 gap-2 p-1 bg-slate-100 dark:bg-slate-900 rounded-xl">
-                      <button 
-                        type="button" 
-                        onClick={() => setNewCondition({...newCondition, type: 'حالة مزمنة'})}
-                        className={`py-2 rounded-lg text-xs font-bold transition-all ${newCondition.type === 'حالة مزمنة' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400'}`}
-                      >حالة مزمنة</button>
-                      <button 
-                        type="button" 
-                        onClick={() => setNewCondition({...newCondition, type: 'حساسية'})}
-                        className={`py-2 rounded-lg text-xs font-bold transition-all ${newCondition.type === 'حساسية' ? 'bg-white text-emerald-600 shadow-sm' : 'text-slate-400'}`}
-                      >حساسية</button>
-                    </div>
-                  </div>
-                  <div className="space-y-1 text-right">
                     <label className="text-sm font-bold">اسم الحالة / المادة</label>
                     <input 
                       type="text" 
                       required 
-                      placeholder="مثال: سكري، ضغط، بنسلين..." 
-                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 outline-none text-right font-bold" 
+                      placeholder="سكري، ضغط، بنسلين..." 
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 outline-none text-right font-bold" 
                       value={newCondition.name} 
                       onChange={e => setNewCondition({...newCondition, name: e.target.value})} 
                     />
                   </div>
-                  <div className="pt-4"><button type="submit" className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-emerald-700 transition-all active:scale-95">إضافة للملف</button></div>
+                  <button type="submit" className="w-full bg-emerald-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-emerald-700 transition-all">إضافة للملف</button>
                </form>
+            </div>
+          </div>
+        )}
+
+        {/* Modal: Confirmation Delete */}
+        {isDeleteConfirmOpen && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
+            <div className="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl shadow-2xl p-8 text-center animate-in zoom-in-95">
+               <div className="w-20 h-20 bg-red-50 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <AlertTriangle className="w-10 h-10" />
+               </div>
+               <h3 className="text-2xl font-black mb-2">هل أنت متأكد؟</h3>
+               <p className="text-slate-500 mb-8 leading-relaxed">
+                  أنت على وشك حذف سجل المريض نهائياً. سيتم مسح كافة البيانات الطبية والمواعيد والحسابات المرتبطة به.
+               </p>
+               <div className="flex gap-4">
+                  <button 
+                    onClick={executeDelete} 
+                    className="flex-1 bg-red-600 text-white py-3 rounded-2xl font-bold hover:bg-red-700 transition-all active:scale-95 shadow-lg shadow-red-100"
+                  >
+                    نعم، احذف السجل
+                  </button>
+                  <button 
+                    onClick={() => setIsDeleteConfirmOpen(false)} 
+                    className="flex-1 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 py-3 rounded-2xl font-bold hover:bg-slate-200 transition-all active:scale-95"
+                  >
+                    تراجع
+                  </button>
+               </div>
             </div>
           </div>
         )}
@@ -411,17 +519,30 @@ const PatientList: React.FC<PatientListProps> = ({
                <form onSubmit={handleSaveVisit} className="p-8 space-y-4">
                   <div className="space-y-1 text-right">
                     <label className="text-sm font-bold text-slate-700 dark:text-slate-300">نوع العلاج</label>
-                    <input type="text" required placeholder="مثلاً: حشو تجميلي" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 outline-none text-right font-bold" value={newVisitData.treatment} onChange={e => setNewVisitData({...newVisitData, treatment: e.target.value})} />
+                    <select 
+                      required 
+                      className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 outline-none text-right font-bold" 
+                      value={newVisitData.treatment} 
+                      onChange={e => setNewVisitData({...newVisitData, treatment: e.target.value})}
+                    >
+                      {TREATMENT_OPTIONS.map(opt => <option key={opt} value={opt}>{opt}</option>)}
+                    </select>
                   </div>
                   <div className="grid grid-cols-2 gap-4">
-                    <div className="space-y-1 text-right"><label className="text-sm font-bold">المبلغ الكلي</label><input type="number" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 text-right" value={newVisitData.cost} onChange={e => setNewVisitData({...newVisitData, cost: e.target.value})} /></div>
-                    <div className="space-y-1 text-right"><label className="text-sm font-bold">المدفوع</label><input type="number" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 text-right" value={newVisitData.paid} onChange={e => setNewVisitData({...newVisitData, paid: e.target.value})} /></div>
+                    <div className="space-y-1 text-right">
+                      <label className="text-sm font-bold">المبلغ الكلي</label>
+                      <input type="number" required placeholder="0" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right" value={newVisitData.cost} onChange={e => setNewVisitData({...newVisitData, cost: e.target.value})} />
+                    </div>
+                    <div className="space-y-1 text-right">
+                      <label className="text-sm font-bold">المدفوع</label>
+                      <input type="number" required placeholder="0" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right" value={newVisitData.paid} onChange={e => setNewVisitData({...newVisitData, paid: e.target.value})} />
+                    </div>
                   </div>
                   <div className="space-y-1 text-right">
-                    <label className="text-sm font-bold">ملاحظات</label>
-                    <textarea className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 text-right h-20 outline-none" value={newVisitData.notes} onChange={e => setNewVisitData({...newVisitData, notes: e.target.value})} />
+                    <label className="text-sm font-bold">ملاحظات إضافية</label>
+                    <textarea className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right h-20 outline-none" value={newVisitData.notes} onChange={e => setNewVisitData({...newVisitData, notes: e.target.value})} />
                   </div>
-                  <div className="pt-4"><button type="submit" className="w-full bg-teal-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-teal-700 transition-all active:scale-95">حفظ وإضافة للسجل</button></div>
+                  <button type="submit" className="w-full bg-teal-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-teal-700 active:scale-95 transition-all">حفظ وتحديث السجل</button>
                </form>
             </div>
           </div>
@@ -435,15 +556,15 @@ const PatientList: React.FC<PatientListProps> = ({
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2 text-slate-400 text-sm font-bold">
            <SettingsIcon className="w-4 h-4" />
-           <span>إعدادات المرضى</span>
+           <span>إدارة سجلات المرضى</span>
         </div>
         <button onClick={() => setIsAddPatientModalOpen(true)} className="flex items-center gap-2 bg-teal-600 text-white px-6 py-2.5 rounded-xl hover:bg-teal-700 transition-all shadow-md active:scale-95 font-bold">
-          <span>إضافة مريض</span>
+          <span>إضافة مريض جديد</span>
           <UserPlus className="w-5 h-5" />
         </button>
       </div>
 
-      <h1 className="text-3xl font-black text-slate-800 dark:text-white text-right pr-2">قائمة المرضى</h1>
+      <h1 className="text-3xl font-black text-slate-800 dark:text-white text-right pr-2">دليل المرضى</h1>
 
       <div className="bg-white dark:bg-slate-800 rounded-3xl shadow-sm border border-slate-100 dark:border-slate-700 overflow-hidden">
         <div className="p-8 pb-4 flex flex-col sm:flex-row items-center justify-between gap-4">
@@ -458,9 +579,9 @@ const PatientList: React.FC<PatientListProps> = ({
           <table className="w-full text-right border-collapse">
             <thead>
               <tr className="border-b border-slate-50 dark:border-slate-700 text-slate-400 text-xs font-bold uppercase tracking-wider">
-                <th className="px-4 py-4">البيانات الشخصية</th>
+                <th className="px-4 py-4">بيانات المريض</th>
                 <th className="px-4 py-4 text-left">التواصل</th>
-                <th className="px-4 py-4 text-left">سجلات المريض</th>
+                <th className="px-4 py-4 text-left">الملف الشخصي</th>
                 <th className="px-4 py-4 text-left">الإجراءات</th>
               </tr>
             </thead>
@@ -469,45 +590,39 @@ const PatientList: React.FC<PatientListProps> = ({
                 <tr key={p.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-700/30 transition-all group">
                   <td className="px-4 py-6">
                     <div className="flex items-center justify-start gap-4">
-                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-110 ${p.gender === 'ذكر' ? 'bg-blue-50 text-blue-500' : 'bg-pink-50 text-pink-500'}`}>
+                      <div className={`w-12 h-12 rounded-2xl flex items-center justify-center transition-transform group-hover:scale-110 shadow-sm ${p.gender === 'ذكر' ? 'bg-blue-50 text-blue-500' : 'bg-pink-50 text-pink-500'}`}>
                         <UserRound className="w-6 h-6" />
                       </div>
                       <div className="text-right">
-                        <div className="flex items-center gap-2">
-                          <span className="font-black text-slate-800 dark:text-white text-base">{p.name}</span>
-                        </div>
+                        <span className="font-black text-slate-800 dark:text-white text-base block">{p.name}</span>
                         <div className="flex items-center gap-1.5 mt-0.5">
                            <IdCard className="w-3 h-3 text-teal-600" />
                            <span className="text-[10px] font-bold text-teal-600">ملف #{10000 + parseInt(p.id)}</span>
-                           <span className="text-[10px] text-slate-300 mx-1">|</span>
-                           <span className="text-[10px] text-slate-400 font-bold">{p.age} سنة</span>
                         </div>
                       </div>
                     </div>
                   </td>
                   <td className="px-4 py-6 text-left">
-                    <div className="flex flex-col items-start gap-1">
-                      <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
-                        <span className="text-sm font-bold font-mono">{p.phone || '-'}</span>
-                        <Phone className="w-3.5 h-3.5 text-blue-400" />
-                      </div>
+                    <div className="flex items-center gap-2 text-slate-600 dark:text-slate-400">
+                      <span className="text-sm font-bold font-mono tracking-tighter">{p.phone || '-'}</span>
+                      <Phone className="w-3.5 h-3.5 text-blue-400" />
                     </div>
                   </td>
                   <td className="px-4 py-6 text-left">
                     <button 
                       onClick={() => setSelectedPatient(p)} 
-                      className="group/btn relative flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:shadow-lg hover:shadow-blue-200 transition-all active:scale-95"
+                      className="group/btn relative flex items-center gap-2 bg-gradient-to-r from-blue-600 to-indigo-600 text-white px-5 py-2.5 rounded-xl text-sm font-bold hover:shadow-lg transition-all active:scale-95"
                     >
-                      <span>الملف الطبي</span>
+                      <span>عرض الملف الكامل</span>
                       <FolderHeart className="w-4 h-4 transition-transform group-hover/btn:scale-125" />
                     </button>
                   </td>
                   <td className="px-4 py-6 text-left">
-                    <div className="flex items-center justify-end gap-2">
-                      <button onClick={() => onScheduleAppointment?.(p)} className="p-2.5 text-teal-600 hover:bg-teal-50 dark:hover:bg-teal-900/40 rounded-xl transition-all border border-transparent hover:border-teal-100" title="جدولة موعد">
+                    <div className="flex items-center justify-end gap-2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <button onClick={() => onScheduleAppointment?.(p)} className="p-2.5 text-teal-600 hover:bg-teal-50 rounded-xl transition-all border border-transparent hover:border-teal-100" title="جدولة موعد">
                         <Calendar className="w-4.5 h-4.5" />
                       </button>
-                      <button onClick={() => handleDelete(p.id)} className="p-2.5 text-red-400 hover:bg-red-50 dark:hover:bg-red-900/40 rounded-xl transition-all border border-transparent hover:border-red-100" title="حذف المريض">
+                      <button onClick={() => confirmDelete(p.id)} className="p-2.5 text-red-400 hover:bg-red-50 rounded-xl transition-all border border-transparent hover:border-red-100" title="حذف المريض">
                         <Trash2 className="w-4.5 h-4.5" />
                       </button>
                     </div>
@@ -516,12 +631,6 @@ const PatientList: React.FC<PatientListProps> = ({
               ))}
             </tbody>
           </table>
-          {filteredPatients.length === 0 && (
-            <div className="flex flex-col items-center justify-center py-20 text-slate-400">
-              <UserX className="w-16 h-16 mb-4 opacity-20" />
-              <p className="font-bold text-lg">لا توجد نتائج بحث مطابقة</p>
-            </div>
-          )}
         </div>
       </div>
 
@@ -534,22 +643,51 @@ const PatientList: React.FC<PatientListProps> = ({
              </header>
              <form onSubmit={handleAddPatientSubmit} className="p-8 space-y-4">
                 <div className="space-y-1 text-right">
-                  <label className="text-sm font-bold dark:text-slate-300 text-slate-700">الاسم الكامل</label>
-                  <input type="text" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3.5 px-4 text-right outline-none font-bold" value={newPatientData.name} onChange={e => setNewPatientData({...newPatientData, name: e.target.value})} />
+                  <label className="text-sm font-bold dark:text-slate-300">الاسم الكامل</label>
+                  <input type="text" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3.5 px-4 text-right outline-none font-bold" value={newPatientData.name} onChange={e => setNewPatientData({...newPatientData, name: e.target.value})} />
                 </div>
                 <div className="space-y-1 text-right">
-                  <label className="text-sm font-bold dark:text-slate-300 text-slate-700">رقم الهاتف</label>
-                  <input type="tel" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3.5 px-4 text-right outline-none" value={newPatientData.phone} onChange={e => setNewPatientData({...newPatientData, phone: e.target.value})} />
+                  <label className="text-sm font-bold dark:text-slate-300">رقم الهاتف</label>
+                  <input type="tel" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3.5 px-4 text-right outline-none font-mono" value={newPatientData.phone} onChange={e => setNewPatientData({...newPatientData, phone: e.target.value})} />
                 </div>
                 <div className="grid grid-cols-2 gap-4">
-                  <div className="space-y-1 text-right"><label className="text-sm font-bold">العمر</label><input type="number" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 text-right outline-none" value={newPatientData.age} onChange={e => setNewPatientData({...newPatientData, age: e.target.value})} /></div>
-                  <div className="space-y-1 text-right"><label className="text-sm font-bold">الجنس</label><select className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 dark:border-slate-700 rounded-xl py-3 px-4 text-right font-bold outline-none" value={newPatientData.gender} onChange={e => setNewPatientData({...newPatientData, gender: e.target.value as any})}><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select></div>
+                  <div className="space-y-1 text-right"><label className="text-sm font-bold">العمر</label><input type="number" className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right outline-none" value={newPatientData.age} onChange={e => setNewPatientData({...newPatientData, age: e.target.value})} /></div>
+                  <div className="space-y-1 text-right"><label className="text-sm font-bold">الجنس</label><select className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right font-bold outline-none" value={newPatientData.gender} onChange={e => setNewPatientData({...newPatientData, gender: e.target.value as any})}><option value="ذكر">ذكر</option><option value="أنثى">أنثى</option></select></div>
                 </div>
-                <div className="pt-4"><button type="submit" className="w-full bg-teal-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-teal-700 transition-all active:scale-95">حفظ وإضافة المريض</button></div>
+                <button type="submit" className="w-full bg-teal-600 text-white py-4 rounded-2xl font-bold shadow-lg hover:bg-teal-700 transition-all active:scale-95 mt-4">حفظ وإضافة المريض</button>
              </form>
           </div>
         </div>
       )}
+
+      {/* Confirmation Delete Modal for PatientList (for non-selected view) */}
+      {isDeleteConfirmOpen && !selectedPatient && (
+          <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
+            <div className="bg-white dark:bg-slate-800 w-full max-w-sm rounded-3xl shadow-2xl p-8 text-center animate-in zoom-in-95">
+               <div className="w-20 h-20 bg-red-50 text-red-600 rounded-full flex items-center justify-center mx-auto mb-6">
+                  <AlertTriangle className="w-10 h-10" />
+               </div>
+               <h3 className="text-2xl font-black mb-2">هل أنت متأكد؟</h3>
+               <p className="text-slate-500 mb-8 leading-relaxed">
+                  أنت على وشك حذف سجل المريض نهائياً. سيتم مسح كافة البيانات الطبية والمواعيد والحسابات المرتبطة به.
+               </p>
+               <div className="flex gap-4">
+                  <button 
+                    onClick={executeDelete} 
+                    className="flex-1 bg-red-600 text-white py-3 rounded-2xl font-bold hover:bg-red-700 transition-all active:scale-95 shadow-lg shadow-red-100"
+                  >
+                    نعم، احذف
+                  </button>
+                  <button 
+                    onClick={() => setIsDeleteConfirmOpen(false)} 
+                    className="flex-1 bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300 py-3 rounded-2xl font-bold hover:bg-slate-200 transition-all active:scale-95"
+                  >
+                    تراجع
+                  </button>
+               </div>
+            </div>
+          </div>
+        )}
     </div>
   );
 };
