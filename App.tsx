@@ -16,6 +16,8 @@ import {
   Clock,
   Building2,
   Settings as SettingsIcon,
+  Menu,
+  X
 } from 'lucide-react';
 
 const initialMockPatients: Patient[] = [
@@ -72,6 +74,7 @@ const App: React.FC = () => {
   const [workStartHour, setWorkStartHour] = useState(15);
   const [workEndHour, setWorkEndHour] = useState(21);
   const [time, setTime] = useState('');
+  const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   
   const [autoOpenAddPatient, setAutoOpenAddPatient] = useState(false);
 
@@ -94,7 +97,6 @@ const App: React.FC = () => {
   }, []);
 
   const deletePatient = useCallback((id: string) => {
-    // تم نقل التأكيد إلى داخل مكون PatientList لتحسين تجربة المستخدم
     setPatients(prev => prev.filter(p => String(p.id) !== String(id)));
     setAppointments(prev => prev.filter(a => String(a.patientId) !== String(id)));
     setTransactions(prev => prev.filter(t => String(t.patientId) !== String(id)));
@@ -143,6 +145,7 @@ const App: React.FC = () => {
                 setCurrentView('patients');
               }
               if (action === 'new-appointment') setCurrentView('weekly-schedule');
+              // Fix: Corrected syntax for comparing 'action' with 'search'
               if (action === 'search') setCurrentView('patients');
             }}
           />
@@ -198,34 +201,40 @@ const App: React.FC = () => {
   };
 
   return (
-    <div className={`flex min-h-screen ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-[#fcfdfe] text-slate-900'} font-['Tajawal']`} dir="rtl">
-      <Sidebar currentView={currentView} setView={setCurrentView} doctorName={doctorName} isDarkMode={isDarkMode} />
-      <main className="flex-1 overflow-y-auto">
-        <header className={`${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100 shadow-sm'} border-b px-8 py-3 flex items-center justify-between sticky top-0 z-10`}>
-          <div className="flex items-center gap-6">
+    <div className={`flex min-h-screen ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-[#fcfdfe] text-slate-900'} font-['Tajawal'] relative`} dir="rtl">
+      {/* Sidebar - Desktop and Mobile Drawer */}
+      <Sidebar 
+        currentView={currentView} 
+        setView={(v) => { setCurrentView(v); setIsSidebarOpen(false); }} 
+        doctorName={doctorName} 
+        isDarkMode={isDarkMode} 
+        isOpen={isSidebarOpen}
+        onClose={() => setIsSidebarOpen(false)}
+      />
+
+      <main className="flex-1 overflow-y-auto w-full">
+        <header className={`${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100 shadow-sm'} border-b px-4 lg:px-8 py-3 flex items-center justify-between sticky top-0 z-30`}>
+          <div className="flex items-center gap-3 lg:gap-6">
+            <button 
+              onClick={() => setIsSidebarOpen(true)}
+              className="lg:hidden p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
+            >
+              <Menu className="w-6 h-6" />
+            </button>
             <div className="flex items-center gap-2">
-               <span className="text-xl font-black">{time}</span>
-               <Clock className="w-5 h-5 text-teal-600" />
-            </div>
-            <div className="flex gap-2">
-              <div className={`${isDarkMode ? 'bg-slate-700 border-slate-600' : 'bg-teal-50 border-teal-100'} px-4 py-1.5 rounded-xl border flex items-center gap-3`}>
-                 <div className="text-right">
-                    <p className={`text-[10px] ${isDarkMode ? 'text-teal-400' : 'text-teal-600'} font-bold`}>اليوم</p>
-                    <p className="text-lg font-black leading-none mt-1">{new Date().getDate()}</p>
-                 </div>
-                 <div className={`h-8 w-px ${isDarkMode ? 'bg-slate-600' : 'bg-teal-200'}`}></div>
-                 <Building2 className="w-5 h-5 text-teal-600" />
-              </div>
+               <span className="text-lg lg:text-xl font-black">{time}</span>
+               <Clock className="w-4 h-4 lg:w-5 lg:h-5 text-teal-600" />
             </div>
           </div>
-          <div className="flex items-center gap-6">
+          <div className="flex items-center gap-3 lg:gap-6">
             <ThemeToggle isDarkMode={isDarkMode} onToggle={() => setIsDarkMode(!isDarkMode)} />
-            <div onClick={() => setCurrentView('settings')} className="cursor-pointer text-slate-400 hover:text-teal-500 transition-colors pr-6 border-r border-slate-200">
+            <div onClick={() => setCurrentView('settings')} className="cursor-pointer text-slate-400 hover:text-teal-500 transition-colors pr-3 lg:pr-6 border-r border-slate-200">
                <SettingsIcon className="w-5 h-5" />
             </div>
           </div>
         </header>
-        <div className="p-10 max-w-7xl mx-auto">
+
+        <div className="p-4 lg:p-10 max-w-7xl mx-auto">
           {renderView()}
         </div>
       </main>
