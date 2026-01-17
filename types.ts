@@ -1,0 +1,67 @@
+
+export interface PastTreatment {
+  id: string;
+  date: string;
+  procedure: string;
+  notes: string;
+  doctor: string;
+}
+
+export interface Patient {
+  id: string;
+  name: string;
+  phone: string;
+  age: number;
+  gender: 'ذكر' | 'أنثى';
+  medicalHistory: string[];
+  chronicConditions: string[];
+  allergies: string[];
+  pastTreatments: PastTreatment[];
+  lastVisit?: string;
+  lastVisitStatus?: 'مؤكد' | 'انتظار' | 'تم' | 'ملغي';
+}
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  date: string;
+  time: string;
+  treatment: string;
+  doctorName: string;
+  status: 'مؤكد' | 'انتظار' | 'تم' | 'ملغي';
+  cost?: number;
+  paidAmount?: number;
+}
+
+export interface Transaction {
+  id: string;
+  patientId: string;
+  patientName: string;
+  amount: number;
+  date: string;
+  type: 'دفع' | 'مرتجع';
+  method: 'نقدي' | 'بطاقة' | 'تحويل';
+  note?: string;
+}
+
+export interface LabOrder {
+  id: string;
+  patientId: string;
+  patientName: string;
+  labName: string;
+  item: string;
+  status: 'مرسل' | 'قيد العمل' | 'تم الاستلام';
+  orderDate: string;
+  deliveryDate: string;
+  cost: number;
+}
+
+export interface ClinicStats {
+  totalPatients: number;
+  appointmentsToday: number;
+  monthlyRevenue: number;
+  pendingReviews: number;
+}
+
+export type View = 'dashboard' | 'appointments' | 'patients' | 'ai-assistant' | 'weekly-schedule' | 'finances' | 'lab' | 'settings';
