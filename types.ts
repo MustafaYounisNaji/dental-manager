@@ -6,6 +6,10 @@ export interface PastTreatment {
   notes: string;
   doctor: string;
   toothNumber?: number;
+  teethNumbers?: number[]; // لدعم الجسور والعمليات المتعددة
+  totalAmount?: number;
+  paidAmount?: number;
+  remainingAmount?: number;
 }
 
 export interface Patient {
@@ -33,7 +37,9 @@ export interface Appointment {
   status: 'مؤكد' | 'انتظار' | 'تم' | 'ملغي';
   cost?: number;
   paidAmount?: number;
+  remainingAmount?: number;
   toothNumber?: number;
+  teethNumbers?: number[];
 }
 
 export interface Transaction {

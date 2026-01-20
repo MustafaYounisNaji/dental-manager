@@ -1,5 +1,9 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
+import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
+import { auth } from './services/firebase';
+import { dbService, subscribeToCollection } from './services/dbService';
+import Auth from './components/Auth';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
 import PatientList from './components/PatientList';
@@ -12,61 +16,26 @@ import LabView from './components/Lab';
 import ThemeToggle from './components/ThemeToggle';
 import { View, ClinicStats, Patient, Appointment, Transaction, LabOrder } from './types';
 import { 
-  Calendar as CalendarIcon, 
   Clock,
-  Building2,
   Settings as SettingsIcon,
   Menu,
-  X
+  Loader2
 } from 'lucide-react';
-
-const initialMockPatients: Patient[] = [
-  { 
-    id: '1', 
-    name: 'أحمد محمود العتيبي', 
-    phone: '07701234567', 
-    age: 34, 
-    gender: 'ذكر', 
-    medicalHistory: ['سكري'], 
-    chronicConditions: ['السكري - النوع الثاني'],
-    allergies: ['البنسلين'],
-    pastTreatments: [
-      { id: 't1', date: '2023-11-20', procedure: 'خلع ضرس عقل', notes: 'تم الخلع بنجاح، وصف مضاد حيوي مناسب للسكر', doctor: 'د. فيصل' },
-      { id: 't2', date: '2023-05-12', procedure: 'حشو تجميلي', notes: 'حشو السن الأمامي العلوي رقم 11', doctor: 'د. ليلى' }
-    ],
-    lastVisit: '2023-11-20',
-    lastVisitStatus: 'تم'
-  },
-  { 
-    id: '2', 
-    name: 'سارة خالد الحربي', 
-    phone: '07809876543', 
-    age: 28, 
-    gender: 'أنثى', 
-    medicalHistory: [], 
-    chronicConditions: [],
-    allergies: ['حساسية من مادة اللاتكس'],
-    pastTreatments: [
-      { id: 't3', date: '2023-12-05', procedure: 'تنظيف وتلميع', notes: 'إزالة رواسب جيرية كثيفة', doctor: 'د. ليلى' }
-    ],
-    lastVisit: '2023-12-05',
-    lastVisitStatus: 'مؤكد'
-  },
-];
 
 const today = new Date().toISOString().split('T')[0];
 
-const initialMockAppointments: Appointment[] = [
-  { id: '101', patientId: '1', patientName: 'أحمد محمود العتيبي', date: today, time: '03:30 PM', treatment: 'حشو جذور', doctorName: 'د. فيصل', status: 'تم', cost: 150000, paidAmount: 120000 },
-  { id: '102', patientId: '2', patientName: 'سارة خالد الحربي', date: today, time: '04:45 PM', treatment: 'تنظيف وتلميع', doctorName: 'د. ليلى', status: 'انتظار', cost: 30000, paidAmount: 30000 },
-];
-
 const App: React.FC = () => {
+  const [user, setUser] = useState<FirebaseUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [currentView, setCurrentView] = useState<View>('dashboard');
-  const [appointments, setAppointments] = useState<Appointment[]>(initialMockAppointments);
-  const [patients, setPatients] = useState<Patient[]>(initialMockPatients);
+  
+  // Persisted state from Firestore
+  const [appointments, setAppointments] = useState<Appointment[]>([]);
+  const [patients, setPatients] = useState<Patient[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [labOrders, setLabOrders] = useState<LabOrder[]>([]);
+  
+  // App Config
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [timeFormat24, setTimeFormat24] = useState(false);
   const [clinicName, setClinicName] = useState('عيادة الرافدين لطب الأسنان');
@@ -75,8 +44,47 @@ const App: React.FC = () => {
   const [workEndHour, setWorkEndHour] = useState(21);
   const [time, setTime] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
-  
   const [autoOpenAddPatient, setAutoOpenAddPatient] = useState(false);
+
+  // Authentication & Data Syncing
+  useEffect(() => {
+    const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (firebaseUser && firebaseUser.emailVerified) {
+        setUser(firebaseUser);
+        // Load settings from Firestore
+        const savedSettings = await dbService.getSettings(firebaseUser.uid);
+        if (savedSettings) {
+          if (savedSettings.clinicName) setClinicName(savedSettings.clinicName);
+          if (savedSettings.doctorName) setDoctorName(savedSettings.doctorName);
+          if (savedSettings.workStartHour !== undefined) setWorkStartHour(savedSettings.workStartHour);
+          if (savedSettings.workEndHour !== undefined) setWorkEndHour(savedSettings.workEndHour);
+          if (savedSettings.isDarkMode !== undefined) setIsDarkMode(savedSettings.isDarkMode);
+          if (savedSettings.timeFormat24 !== undefined) setTimeFormat24(savedSettings.timeFormat24);
+        }
+      } else {
+        setUser(null);
+      }
+      setAuthLoading(false);
+    });
+    return () => unsubscribeAuth();
+  }, []);
+
+  useEffect(() => {
+    if (!user) return;
+
+    // Real-time synchronization for all collections
+    const unsubPatients = subscribeToCollection<Patient>(user.uid, "patients", setPatients);
+    const unsubAppts = subscribeToCollection<Appointment>(user.uid, "appointments", setAppointments);
+    const unsubTxs = subscribeToCollection<Transaction>(user.uid, "transactions", setTransactions);
+    const unsubLabs = subscribeToCollection<LabOrder>(user.uid, "labOrders", setLabOrders);
+
+    return () => {
+      unsubPatients();
+      unsubAppts();
+      unsubTxs();
+      unsubLabs();
+    };
+  }, [user]);
 
   useEffect(() => {
     const updateTime = () => {
@@ -92,19 +100,38 @@ const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [timeFormat24]);
 
-  const addPatient = useCallback((newPatient: Patient) => {
-    setPatients(prev => [...prev, newPatient]);
-  }, []);
+  // DB Actions
+  const handleSaveSettings = async () => {
+    if (!user) return;
+    await dbService.saveSettings(user.uid, {
+      clinicName,
+      doctorName,
+      workStartHour,
+      workEndHour,
+      isDarkMode,
+      timeFormat24
+    });
+  };
 
-  const deletePatient = useCallback((id: string) => {
-    setPatients(prev => prev.filter(p => String(p.id) !== String(id)));
-    setAppointments(prev => prev.filter(a => String(a.patientId) !== String(id)));
-    setTransactions(prev => prev.filter(t => String(t.patientId) !== String(id)));
-    setLabOrders(prev => prev.filter(l => String(l.patientId) !== String(id)));
-  }, []);
+  const addPatient = useCallback(async (newPatient: Patient) => {
+    if (!user) return;
+    await dbService.addPatient(user.uid, newPatient);
+  }, [user]);
 
-  const addAppointment = useCallback((newApp: Appointment) => {
-    setAppointments(prev => [...prev, newApp]);
+  const deletePatient = useCallback(async (id: string) => {
+    if (!user) return;
+    await dbService.deletePatient(user.uid, id);
+    // Cleanup linked data
+    const linkedAppts = appointments.filter(a => a.patientId === id);
+    for (const app of linkedAppts) {
+      await dbService.deleteAppointment(user.uid, app.id);
+    }
+  }, [user, appointments]);
+
+  const addAppointment = useCallback(async (newApp: Appointment) => {
+    if (!user) return;
+    await dbService.addAppointment(user.uid, newApp);
+    
     if (newApp.paidAmount && newApp.paidAmount > 0) {
       const tx: Transaction = {
         id: `tx-${Date.now()}`,
@@ -116,13 +143,14 @@ const App: React.FC = () => {
         method: 'نقدي',
         note: `دفعة عن: ${newApp.treatment}`
       };
-      setTransactions(prev => [tx, ...prev]);
+      await dbService.addTransaction(user.uid, tx);
     }
-  }, []);
+  }, [user]);
 
-  const updatePatient = useCallback((updatedPatient: Patient) => {
-    setPatients(prev => prev.map(p => String(p.id) === String(updatedPatient.id) ? updatedPatient : p));
-  }, []);
+  const updatePatient = useCallback(async (updatedPatient: Patient) => {
+    if (!user) return;
+    await dbService.updatePatient(user.uid, updatedPatient);
+  }, [user]);
 
   const getStats = (): ClinicStats => ({
     totalPatients: patients.length,
@@ -145,7 +173,6 @@ const App: React.FC = () => {
                 setCurrentView('patients');
               }
               if (action === 'new-appointment') setCurrentView('weekly-schedule');
-              // Fix: Corrected syntax for comparing 'action' with 'search'
               if (action === 'search') setCurrentView('patients');
             }}
           />
@@ -162,6 +189,7 @@ const App: React.FC = () => {
             isDarkMode={isDarkMode}
             initialOpenAddModal={autoOpenAddPatient}
             onModalOpened={() => setAutoOpenAddPatient(false)}
+            doctorName={doctorName}
           />
         );
       case 'weekly-schedule':
@@ -172,14 +200,24 @@ const App: React.FC = () => {
             onAddAppointment={addAppointment}
             workStartHour={workStartHour}
             workEndHour={workEndHour}
+            doctorName={doctorName}
           />
         );
       case 'appointments':
-        return <AppointmentList appointments={appointments} onDelete={(id) => setAppointments(prev => prev.filter(a => String(a.id) !== String(id)))} />;
+        return (
+          <AppointmentList 
+            appointments={appointments} 
+            patients={patients}
+            onAdd={addAppointment}
+            onDelete={(id) => user && dbService.deleteAppointment(user.uid, id)} 
+            isDarkMode={isDarkMode}
+            doctorName={doctorName}
+          />
+        );
       case 'finances':
-        return <FinancesView isDarkMode={isDarkMode} appointments={appointments} transactions={transactions} patients={patients} onAddTransaction={(tx) => setTransactions(prev => [tx, ...prev])} />;
+        return <FinancesView isDarkMode={isDarkMode} appointments={appointments} transactions={transactions} patients={patients} onAddTransaction={(tx) => user && dbService.addTransaction(user.uid, tx)} />;
       case 'lab':
-        return <LabView isDarkMode={isDarkMode} orders={labOrders} patients={patients} onAddOrder={(o) => setLabOrders(prev => [o, ...prev])} />;
+        return <LabView isDarkMode={isDarkMode} orders={labOrders} patients={patients} onAddOrder={(o) => user && dbService.addLabOrder(user.uid, o)} />;
       case 'settings':
         return (
           <SettingsView 
@@ -191,6 +229,7 @@ const App: React.FC = () => {
             appointments={appointments} setAppointments={setAppointments}
             workStartHour={workStartHour} setWorkStartHour={setWorkStartHour}
             workEndHour={workEndHour} setWorkEndHour={setWorkEndHour}
+            onSaveSettings={handleSaveSettings}
           />
         );
       case 'ai-assistant':
@@ -200,9 +239,21 @@ const App: React.FC = () => {
     }
   };
 
+  if (authLoading) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center bg-[#fcfdfe] text-teal-600">
+        <Loader2 className="w-12 h-12 animate-spin mb-4" />
+        <p className="font-bold text-lg">جاري التحميل...</p>
+      </div>
+    );
+  }
+
+  if (!user) {
+    return <Auth />;
+  }
+
   return (
     <div className={`flex min-h-screen ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-[#fcfdfe] text-slate-900'} font-['Tajawal'] relative`} dir="rtl">
-      {/* Sidebar - Desktop and Mobile Drawer */}
       <Sidebar 
         currentView={currentView} 
         setView={(v) => { setCurrentView(v); setIsSidebarOpen(false); }} 

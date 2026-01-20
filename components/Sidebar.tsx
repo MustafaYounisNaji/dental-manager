@@ -9,10 +9,11 @@ import {
   Wallet, 
   FlaskConical, 
   Settings,
-  ChevronRight,
   X
 } from 'lucide-react';
 import { View } from '../types';
+import { signOut } from 'firebase/auth';
+import { auth } from '../services/firebase';
 
 interface SidebarProps {
   currentView: View;
@@ -33,6 +34,14 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, doctorName, isD
     { id: 'lab' as View, label: 'المختبر', icon: FlaskConical },
     { id: 'settings' as View, label: 'الإعدادات', icon: Settings },
   ];
+
+  const handleLogout = async () => {
+    try {
+      await signOut(auth);
+    } catch (error) {
+      console.error('Logout error:', error);
+    }
+  };
 
   return (
     <>
@@ -86,7 +95,10 @@ const Sidebar: React.FC<SidebarProps> = ({ currentView, setView, doctorName, isD
              <p className={`text-sm font-bold ${isDarkMode ? 'text-slate-200' : 'text-slate-800'}`}>{doctorName}</p>
              <p className="text-xs text-teal-600 font-medium">طبيب مسؤول</p>
           </div>
-          <button className="w-full flex items-center justify-center gap-2 py-2 text-slate-400 hover:text-red-500 text-sm transition-all">
+          <button 
+            onClick={handleLogout}
+            className="w-full flex items-center justify-center gap-2 py-2 text-slate-400 hover:text-red-500 text-sm transition-all"
+          >
             <LogOut className="w-4 h-4" />
             <span>تسجيل الخروج</span>
           </button>
