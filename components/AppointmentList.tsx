@@ -2,18 +2,15 @@
 import React, { useState, useEffect } from 'react';
 import { 
   Search, 
-  Filter, 
   Trash2, 
   Edit2, 
-  CheckCircle2, 
   Clock, 
   Calendar as CalendarIcon,
-  User,
   Stethoscope,
-  MoreVertical,
-  ChevronLeft,
   CalendarPlus,
-  X
+  X,
+  AlertTriangle,
+  Timer
 } from 'lucide-react';
 import { Appointment, Patient } from '../types';
 
@@ -29,28 +26,66 @@ interface AppointmentListProps {
 const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patients, onAdd, onDelete, isDarkMode, doctorName }) => {
   const [searchTerm, setSearchTerm] = useState('');
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   
+  const getLocalDate = () => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+
   const [newAppointment, setNewAppointment] = useState({
     patientId: '',
     treatment: '',
-    date: new Date().toISOString().split('T')[0],
+    date: getLocalDate(),
     time: '15:00',
+    duration: 30,
     doctorName: doctorName,
     cost: '',
     paidAmount: ''
   });
 
-  // Keep state in sync if doctorName changes in settings
+  const formatTimeDisplay = (time: string) => {
+    if (!time) return '';
+    const parts = time.split(':');
+    if (parts.length < 2) return time;
+    let hours = parseInt(parts[0]);
+    let minutes = parseInt(parts[1].split(' ')[0]);
+    const period = hours >= 12 ? 'PM' : 'AM';
+    const h12 = hours % 12 || 12;
+    return `${h12}:${String(minutes).padStart(2, '0')} ${period}`;
+  };
+
+  const timeToMinutes = (timeStr: string) => {
+    const [h, m] = timeStr.split(':').map(Number);
+    return h * 60 + m;
+  };
+
   useEffect(() => {
     setNewAppointment(prev => ({ ...prev, doctorName }));
   }, [doctorName]);
 
-  const filteredAppointments = appointments.filter(app => 
-    app.patientName.includes(searchTerm) || app.treatment.includes(searchTerm)
-  );
+  const filteredAppointments = [...appointments]
+    .filter(app => app.patientName.includes(searchTerm) || app.treatment.includes(searchTerm))
+    .sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
 
   const handleAddSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    
+    const newStart = timeToMinutes(newAppointment.time);
+    const newEnd = newStart + newAppointment.duration;
+
+    const hasConflict = appointments.some(a => {
+      if (a.date !== newAppointment.date) return false;
+      const aStart = timeToMinutes(a.time);
+      const aEnd = aStart + (a.duration || 30);
+      return (newStart < aEnd && newEnd > aStart);
+    });
+
+    if (hasConflict) {
+      setError(`هذا النطاق الزمني يتداخل مع موعد محجوز مسبقاً في هذا اليوم.`);
+      return;
+    }
+
     const patient = patients.find(p => p.id === newAppointment.patientId);
     if (!patient) return;
 
@@ -60,6 +95,7 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
       patientName: patient.name,
       date: newAppointment.date,
       time: newAppointment.time,
+      duration: newAppointment.duration,
       treatment: newAppointment.treatment,
       doctorName: newAppointment.doctorName,
       status: 'مؤكد',
@@ -69,24 +105,8 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
 
     onAdd(appointment);
     setIsAddModalOpen(false);
-    setNewAppointment({
-      patientId: '',
-      treatment: '',
-      date: new Date().toISOString().split('T')[0],
-      time: '15:00',
-      doctorName: doctorName,
-      cost: '',
-      paidAmount: ''
-    });
-  };
-
-  const getStatusStyle = (status: string) => {
-    switch (status) {
-      case 'تم': return 'bg-emerald-50 text-emerald-600 border-emerald-100';
-      case 'مؤكد': return 'bg-blue-50 text-blue-600 border-blue-100';
-      case 'انتظار': return 'bg-orange-50 text-orange-600 border-orange-100';
-      default: return 'bg-slate-50 text-slate-600 border-slate-100';
-    }
+    setError(null);
+    setNewAppointment({ ...newAppointment, patientId: '', treatment: '', duration: 30, cost: '', paidAmount: '' });
   };
 
   return (
@@ -94,7 +114,7 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
       <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
          <h1 className={`text-2xl lg:text-3xl font-black ${isDarkMode ? 'text-white' : 'text-slate-800'} text-right w-full sm:w-auto`}>سجل المواعيد</h1>
          <button 
-           onClick={() => setIsAddModalOpen(true)}
+           onClick={() => { setIsAddModalOpen(true); setError(null); }}
            className="flex items-center gap-2 bg-teal-600 text-white px-5 py-2.5 rounded-xl hover:bg-teal-700 transition-all shadow-md active:scale-95 font-bold text-sm w-full sm:w-auto justify-center"
          >
            <span>تسجيل موعد جديد</span>
@@ -109,7 +129,7 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
             <input
               type="text"
               placeholder="بحث باسم المريض أو الإجراء..."
-              className={`w-full ${isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-100 text-slate-600'} rounded-xl py-3 pl-10 pr-4 focus:ring-2 focus:ring-teal-100 outline-none transition-all text-right font-medium`}
+              className={`w-full ${isDarkMode ? 'bg-slate-900 border-slate-700 text-slate-200' : 'bg-slate-50 border-slate-100 text-slate-600'} rounded-xl py-3 pl-10 pr-4 outline-none transition-all text-right font-medium`}
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -121,13 +141,13 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
         </div>
 
         <div className="p-4 lg:p-8 pt-0 overflow-x-auto no-scrollbar">
-          <table className="w-full text-right border-collapse min-w-[800px]">
+          <table className="w-full text-right border-collapse min-w-[900px]">
             <thead>
               <tr className="border-b border-slate-50 dark:border-slate-700 text-slate-400 text-xs font-black uppercase tracking-widest">
                 <th className="px-4 py-5 text-right">المريض</th>
-                <th className="px-4 py-5 text-right">الوقت والتاريخ</th>
+                <th className="px-4 py-5 text-right">الوقت والمدة</th>
+                <th className="px-4 py-5 text-right">التاريخ</th>
                 <th className="px-4 py-5 text-right">نوع الإجراء</th>
-                <th className="px-4 py-5 text-right">الطبيب المعالج</th>
                 <th className="px-4 py-5 text-right">الحالة</th>
                 <th className="px-4 py-5 text-left">التحكم</th>
               </tr>
@@ -144,13 +164,19 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
                     </div>
                   </td>
                   <td className="px-4 py-6">
-                    <div className="flex flex-col items-start gap-1">
+                    <div className="flex flex-col items-start gap-0.5">
                        <div className={`flex items-center gap-1.5 ${isDarkMode ? 'text-slate-200' : 'text-slate-700'} font-black`}>
                           <Clock className="w-3.5 h-3.5 text-teal-500" />
-                          <span>{app.time}</span>
+                          <span className="text-lg uppercase">{formatTimeDisplay(app.time)}</span>
                        </div>
-                       <span className="text-[10px] text-slate-400 font-bold">{app.date}</span>
+                       <div className="flex items-center gap-1 text-slate-400 text-[10px] font-bold">
+                         <Timer className="w-3 h-3" />
+                         <span>{app.duration || 30} دقيقة</span>
+                       </div>
                     </div>
+                  </td>
+                  <td className="px-4 py-6">
+                    <span className="text-sm font-bold text-slate-500">{app.date}</span>
                   </td>
                   <td className="px-4 py-6">
                     <div className="flex items-center gap-2">
@@ -159,43 +185,17 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
                     </div>
                   </td>
                   <td className="px-4 py-6">
-                    <div className="flex items-center gap-2 text-slate-500">
-                       <Stethoscope className="w-4 h-4 text-slate-300" />
-                       <span className="text-sm font-medium">{app.doctorName}</span>
-                    </div>
-                  </td>
-                  <td className="px-4 py-6">
-                    <span className={`px-3 py-1.5 rounded-xl text-[10px] font-black border ${getStatusStyle(app.status)}`}>
+                    <span className="px-3 py-1.5 rounded-xl text-[10px] font-black border bg-blue-50 text-blue-600 border-blue-100">
                       {app.status}
                     </span>
                   </td>
                   <td className="px-4 py-6 text-left">
-                    <div className="flex items-center justify-end gap-2">
-                      <button 
-                        onClick={() => onDelete(app.id)}
-                        className="p-2.5 text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all border border-transparent hover:border-red-100"
-                        title="حذف الموعد"
-                      >
-                        <Trash2 className="w-4.5 h-4.5" />
-                      </button>
-                      <button 
-                        className="p-2.5 text-slate-400 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-xl transition-all border border-transparent hover:border-slate-200"
-                        title="تعديل الموعد"
-                      >
-                        <Edit2 className="w-4.5 h-4.5" />
-                      </button>
-                    </div>
+                    <button onClick={() => onDelete(app.id)} className="p-2.5 text-red-400 hover:bg-red-50 dark:hover:bg-red-500/10 rounded-xl transition-all"><Trash2 className="w-4.5 h-4.5" /></button>
                   </td>
                 </tr>
               )) : (
                 <tr>
-                  <td colSpan={6} className="text-center py-24">
-                    <div className="flex flex-col items-center justify-center text-slate-300 gap-3">
-                       <CalendarIcon className="w-16 h-16 opacity-10" />
-                       <p className="font-black text-lg">لا توجد مواعيد مسجلة حالياً</p>
-                       <p className="text-xs font-bold text-slate-400">حاول تغيير كلمة البحث أو إضافة موعد جديد</p>
-                    </div>
-                  </td>
+                  <td colSpan={6} className="text-center py-24 text-slate-300 font-bold">لا توجد مواعيد مسجلة</td>
                 </tr>
               )}
             </tbody>
@@ -203,7 +203,6 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
         </div>
       </div>
       
-      {/* Appointment Add Modal */}
       {isAddModalOpen && (
         <div className="fixed inset-0 z-[200] flex items-center justify-center p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in">
           <div className="bg-white dark:bg-slate-800 w-[95%] max-w-md rounded-3xl shadow-2xl overflow-hidden animate-in zoom-in-95">
@@ -211,28 +210,36 @@ const AppointmentList: React.FC<AppointmentListProps> = ({ appointments, patient
               <h3 className="text-lg font-bold flex items-center gap-2">تسجيل موعد جديد</h3>
               <button onClick={() => setIsAddModalOpen(false)} className="p-2 hover:bg-white/20 rounded-xl transition-colors"><X className="w-5 h-5" /></button>
             </div>
-            
             <form onSubmit={handleAddSubmit} className="p-6 lg:p-8 space-y-4">
+              {error && (
+                <div className="bg-red-50 text-red-600 p-3 rounded-xl flex items-center gap-2 border border-red-100"><AlertTriangle className="w-5 h-5 shrink-0" /><p className="text-xs font-bold leading-relaxed">{error}</p></div>
+              )}
               <div className="space-y-1 text-right">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">المريض</label>
-                <select required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 outline-none text-right text-sm font-bold" value={newAppointment.patientId} onChange={(e) => setNewAppointment({...newAppointment, patientId: e.target.value})}>
+                <label className="text-xs font-bold text-slate-700">المريض</label>
+                <select required className="w-full bg-slate-50 border rounded-xl py-3 px-4 text-sm font-bold" value={newAppointment.patientId} onChange={(e) => setNewAppointment({...newAppointment, patientId: e.target.value})}>
                   <option value="">-- اختر مريض --</option>
                   {patients.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
                 </select>
               </div>
               <div className="space-y-1 text-right">
-                <label className="text-xs font-bold text-slate-700 dark:text-slate-300">نوع الإجراء</label>
-                <input type="text" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right text-sm font-bold" value={newAppointment.treatment} onChange={(e) => setNewAppointment({...newAppointment, treatment: e.target.value})} placeholder="مثال: حشو تجميلي" />
+                <label className="text-xs font-bold text-slate-700">نوع الإجراء</label>
+                <input type="text" required className="w-full bg-slate-50 border rounded-xl py-3 px-4 text-sm font-bold" value={newAppointment.treatment} onChange={(e) => setNewAppointment({...newAppointment, treatment: e.target.value})} />
               </div>
               <div className="grid grid-cols-2 gap-4">
                 <div className="space-y-1 text-right">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">التاريخ</label>
-                  <input type="date" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right text-sm" value={newAppointment.date} onChange={(e) => setNewAppointment({...newAppointment, date: e.target.value})} />
+                  <label className="text-xs font-bold text-slate-700">التاريخ</label>
+                  <input type="date" required className="w-full bg-slate-50 border rounded-xl py-3 px-4 text-sm" value={newAppointment.date} onChange={(e) => setNewAppointment({...newAppointment, date: e.target.value})} />
                 </div>
                 <div className="space-y-1 text-right">
-                  <label className="text-xs font-bold text-slate-700 dark:text-slate-300">الوقت</label>
-                  <input type="time" required className="w-full bg-slate-50 dark:bg-slate-900 border border-slate-100 rounded-xl py-3 px-4 text-right text-sm" value={newAppointment.time} onChange={(e) => setNewAppointment({...newAppointment, time: e.target.value})} />
+                  <label className="text-xs font-bold text-slate-700">الوقت</label>
+                  <input type="time" required className="w-full bg-slate-50 border rounded-xl py-3 px-4 text-sm" value={newAppointment.time} onChange={(e) => setNewAppointment({...newAppointment, time: e.target.value})} />
                 </div>
+              </div>
+              <div className="space-y-1 text-right">
+                <label className="text-xs font-bold text-slate-700">المدة (دقائق)</label>
+                <select className="w-full bg-slate-50 border rounded-xl py-3 px-4 text-sm font-bold" value={newAppointment.duration} onChange={(e) => setNewAppointment({...newAppointment, duration: parseInt(e.target.value)})}>
+                  <option value={5}>5 دقائق</option><option value={15}>15 دقيقة</option><option value={30}>30 دقيقة</option><option value={60}>ساعة</option>
+                </select>
               </div>
               <button type="submit" className="w-full bg-teal-600 text-white py-4 rounded-2xl font-black shadow-lg text-sm mt-4 hover:bg-teal-700 active:scale-95 transition-all">تأكيد حجز الموعد</button>
             </form>

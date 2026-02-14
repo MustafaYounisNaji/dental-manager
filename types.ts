@@ -10,6 +10,7 @@ export interface PastTreatment {
   totalAmount?: number;
   paidAmount?: number;
   remainingAmount?: number;
+  transactionId?: string; // رابط العملية المالية
 }
 
 export interface Patient {
@@ -22,6 +23,7 @@ export interface Patient {
   chronicConditions: string[];
   allergies: string[];
   pastTreatments: PastTreatment[];
+  pastDentalHistory?: string[]; // سجل الأسنان السابق قبل الانضمام للعيادة
   lastVisit?: string;
   lastVisitStatus?: 'مؤكد' | 'انتظار' | 'تم' | 'ملغي';
 }
@@ -32,6 +34,7 @@ export interface Appointment {
   patientName: string;
   date: string;
   time: string;
+  duration: number; // المدة بالدقائق
   treatment: string;
   doctorName: string;
   status: 'مؤكد' | 'انتظار' | 'تم' | 'ملغي';

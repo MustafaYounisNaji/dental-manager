@@ -1,7 +1,7 @@
 
 import { initializeApp } from "firebase/app";
 import { getAuth } from "firebase/auth";
-import { getFirestore } from "firebase/firestore";
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager } from "firebase/firestore";
 
 const firebaseConfig = {
   apiKey: "AIzaSyAjznKDqiz5PK8gllc9hLUP1JnE_ORTeGM",
@@ -15,4 +15,11 @@ const firebaseConfig = {
 // Initialize Firebase
 const app = initializeApp(firebaseConfig);
 export const auth = getAuth(app);
-export const db = getFirestore(app);
+
+// تهيئة Firestore مع إعدادات متقدمة للاتصال
+// experimentalForceLongPolling: يساعد في تجاوز مشاكل الشبكة في بعض المتصفحات والبيئات السحابية
+// localCache: يضمن بقاء البيانات متاحة حتى عند انقطاع الإنترنت
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  experimentalForceLongPolling: true
+});

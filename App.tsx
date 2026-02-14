@@ -1,8 +1,9 @@
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { onAuthStateChanged, User as FirebaseUser } from 'firebase/auth';
 import { auth } from './services/firebase';
 import { dbService, subscribeToCollection } from './services/dbService';
+import { notificationService } from './services/notificationService';
 import Auth from './components/Auth';
 import Sidebar from './components/Sidebar';
 import Dashboard from './components/Dashboard';
@@ -19,23 +20,31 @@ import {
   Clock,
   Settings as SettingsIcon,
   Menu,
-  Loader2
+  Loader2,
+  WifiOff,
+  Bell
 } from 'lucide-react';
 
-const today = new Date().toISOString().split('T')[0];
+const getLocalDateString = (date: Date = new Date()) => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${year}-${month}-${day}`;
+};
+
+const today = getLocalDateString();
 
 const App: React.FC = () => {
   const [user, setUser] = useState<FirebaseUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
   const [currentView, setCurrentView] = useState<View>('dashboard');
+  const [isOnline, setIsOnline] = useState(navigator.onLine);
   
-  // Persisted state from Firestore
   const [appointments, setAppointments] = useState<Appointment[]>([]);
   const [patients, setPatients] = useState<Patient[]>([]);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [labOrders, setLabOrders] = useState<LabOrder[]>([]);
   
-  // App Config
   const [isDarkMode, setIsDarkMode] = useState(false);
   const [timeFormat24, setTimeFormat24] = useState(false);
   const [clinicName, setClinicName] = useState('عيادة الرافدين لطب الأسنان');
@@ -45,13 +54,42 @@ const App: React.FC = () => {
   const [time, setTime] = useState('');
   const [isSidebarOpen, setIsSidebarOpen] = useState(false);
   const [autoOpenAddPatient, setAutoOpenAddPatient] = useState(false);
+  const [preselectedPatientForAppt, setPreselectedPatientForAppt] = useState<string | undefined>(undefined);
+  const [preselectedPatientProfile, setPreselectedPatientProfile] = useState<string | undefined>(undefined);
 
-  // Authentication & Data Syncing
+  // مرجع لتتبع المواعيد القديمة ومقارنتها بالجديدة لمنع تكرار الإشعارات عند التحميل الأول
+  const initialLoadRef = useRef(true);
+  const prevAppointmentsCountRef = useRef(0);
+
+  useEffect(() => {
+    if (isDarkMode) {
+      document.body.classList.add('bg-slate-950');
+      document.body.classList.remove('bg-slate-50');
+    } else {
+      document.body.classList.add('bg-slate-50');
+      document.body.classList.remove('bg-slate-950');
+    }
+  }, [isDarkMode]);
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
+    return () => {
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
+    };
+  }, []);
+
   useEffect(() => {
     const unsubscribeAuth = onAuthStateChanged(auth, async (firebaseUser) => {
       if (firebaseUser && firebaseUser.emailVerified) {
         setUser(firebaseUser);
-        // Load settings from Firestore
+        
+        // طلب إذن الإشعارات فور دخول المستخدم
+        notificationService.requestPermission();
+
         const savedSettings = await dbService.getSettings(firebaseUser.uid);
         if (savedSettings) {
           if (savedSettings.clinicName) setClinicName(savedSettings.clinicName);
@@ -69,15 +107,32 @@ const App: React.FC = () => {
     return () => unsubscribeAuth();
   }, []);
 
+  // مراقب الإشعارات: يرسل إشعاراً عند إضافة موعد جديد
+  useEffect(() => {
+    if (appointments.length > prevAppointmentsCountRef.current) {
+      if (!initialLoadRef.current) {
+        // نأخذ آخر موعد تم إضافته
+        const newAppt = appointments[appointments.length - 1];
+        notificationService.send(
+          '📅 موعد جديد تم حجزه',
+          `المريض: ${newAppt.patientName}\nالتوقيت: ${newAppt.time}\nالإجراء: ${newAppt.treatment}`
+        );
+      }
+    }
+    prevAppointmentsCountRef.current = appointments.length;
+    
+    // بعد أول تحميل للبيانات، نغير الحالة للسماح بالإشعارات اللاحقة
+    if (appointments.length > 0 && initialLoadRef.current) {
+      initialLoadRef.current = false;
+    }
+  }, [appointments]);
+
   useEffect(() => {
     if (!user) return;
-
-    // Real-time synchronization for all collections
     const unsubPatients = subscribeToCollection<Patient>(user.uid, "patients", setPatients);
     const unsubAppts = subscribeToCollection<Appointment>(user.uid, "appointments", setAppointments);
     const unsubTxs = subscribeToCollection<Transaction>(user.uid, "transactions", setTransactions);
     const unsubLabs = subscribeToCollection<LabOrder>(user.uid, "labOrders", setLabOrders);
-
     return () => {
       unsubPatients();
       unsubAppts();
@@ -100,16 +155,10 @@ const App: React.FC = () => {
     return () => clearInterval(timer);
   }, [timeFormat24]);
 
-  // DB Actions
   const handleSaveSettings = async () => {
     if (!user) return;
     await dbService.saveSettings(user.uid, {
-      clinicName,
-      doctorName,
-      workStartHour,
-      workEndHour,
-      isDarkMode,
-      timeFormat24
+      clinicName, doctorName, workStartHour, workEndHour, isDarkMode, timeFormat24
     });
   };
 
@@ -118,38 +167,26 @@ const App: React.FC = () => {
     await dbService.addPatient(user.uid, newPatient);
   }, [user]);
 
-  const deletePatient = useCallback(async (id: string) => {
-    if (!user) return;
-    await dbService.deletePatient(user.uid, id);
-    // Cleanup linked data
-    const linkedAppts = appointments.filter(a => a.patientId === id);
-    for (const app of linkedAppts) {
-      await dbService.deleteAppointment(user.uid, app.id);
-    }
-  }, [user, appointments]);
-
   const addAppointment = useCallback(async (newApp: Appointment) => {
     if (!user) return;
     await dbService.addAppointment(user.uid, newApp);
-    
-    if (newApp.paidAmount && newApp.paidAmount > 0) {
-      const tx: Transaction = {
-        id: `tx-${Date.now()}`,
-        patientId: newApp.patientId,
-        patientName: newApp.patientName,
-        amount: newApp.paidAmount,
-        date: newApp.date,
-        type: 'دفع',
-        method: 'نقدي',
-        note: `دفعة عن: ${newApp.treatment}`
-      };
-      await dbService.addTransaction(user.uid, tx);
-    }
+    // إرسال إشعار تأكيدي فوري للشخص الذي أضاف الموعد
+    notificationService.send('✅ نجاح الحجز', `تم تثبيت موعد لـ ${newApp.patientName}`);
+  }, [user]);
+
+  const addTransaction = useCallback(async (tx: Transaction) => {
+    if (!user) return;
+    await dbService.addTransaction(user.uid, tx);
   }, [user]);
 
   const updatePatient = useCallback(async (updatedPatient: Patient) => {
     if (!user) return;
     await dbService.updatePatient(user.uid, updatedPatient);
+  }, [user]);
+
+  const deletePatient = useCallback(async (id: string) => {
+    if (!user) return;
+    await dbService.deletePatient(user.uid, id);
   }, [user]);
 
   const getStats = (): ClinicStats => ({
@@ -168,10 +205,7 @@ const App: React.FC = () => {
             recentAppointments={appointments.filter(a => a.date === today)} 
             isDarkMode={isDarkMode} 
             onQuickAction={(action) => {
-              if (action === 'new-patient') {
-                setAutoOpenAddPatient(true);
-                setCurrentView('patients');
-              }
+              if (action === 'new-patient') { setAutoOpenAddPatient(true); setCurrentView('patients'); }
               if (action === 'new-appointment') setCurrentView('weekly-schedule');
               if (action === 'search') setCurrentView('patients');
             }}
@@ -182,14 +216,20 @@ const App: React.FC = () => {
           <PatientList 
             patients={patients} 
             appointments={appointments}
-            onDeletePatient={deletePatient}
             onUpdatePatient={updatePatient}
+            onDeletePatient={deletePatient}
             onAddPatient={addPatient}
-            onAddAppointment={addAppointment}
+            onAddTransaction={addTransaction}
+            onScheduleAppointment={(p) => {
+               setPreselectedPatientForAppt(p.id);
+               setCurrentView('weekly-schedule');
+            }}
             isDarkMode={isDarkMode}
             initialOpenAddModal={autoOpenAddPatient}
             onModalOpened={() => setAutoOpenAddPatient(false)}
             doctorName={doctorName}
+            initialSelectedPatientId={preselectedPatientProfile}
+            onClearPreselectedProfile={() => setPreselectedPatientProfile(undefined)}
           />
         );
       case 'weekly-schedule':
@@ -201,6 +241,8 @@ const App: React.FC = () => {
             workStartHour={workStartHour}
             workEndHour={workEndHour}
             doctorName={doctorName}
+            initialPatientId={preselectedPatientForAppt}
+            isDarkMode={isDarkMode}
           />
         );
       case 'appointments':
@@ -215,7 +257,19 @@ const App: React.FC = () => {
           />
         );
       case 'finances':
-        return <FinancesView isDarkMode={isDarkMode} appointments={appointments} transactions={transactions} patients={patients} onAddTransaction={(tx) => user && dbService.addTransaction(user.uid, tx)} />;
+        return (
+          <FinancesView 
+            isDarkMode={isDarkMode} 
+            appointments={appointments} 
+            transactions={transactions} 
+            patients={patients} 
+            onAddTransaction={addTransaction}
+            onOpenPatientProfile={(id) => {
+              setPreselectedPatientProfile(id);
+              setCurrentView('patients');
+            }}
+          />
+        );
       case 'lab':
         return <LabView isDarkMode={isDarkMode} orders={labOrders} patients={patients} onAddOrder={(o) => user && dbService.addLabOrder(user.uid, o)} />;
       case 'settings':
@@ -241,53 +295,60 @@ const App: React.FC = () => {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-[#fcfdfe] text-teal-600">
+      <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 dark:bg-slate-950 text-teal-600">
         <Loader2 className="w-12 h-12 animate-spin mb-4" />
         <p className="font-bold text-lg">جاري التحميل...</p>
       </div>
     );
   }
 
-  if (!user) {
-    return <Auth />;
-  }
+  if (!user) return <Auth isDarkMode={isDarkMode} />;
 
   return (
-    <div className={`flex min-h-screen ${isDarkMode ? 'bg-slate-900 text-white' : 'bg-[#fcfdfe] text-slate-900'} font-['Tajawal'] relative`} dir="rtl">
+    <div className={`flex min-h-screen ${isDarkMode ? 'bg-slate-950 text-slate-100' : 'bg-[#fcfdfe] text-slate-900'} font-['Tajawal'] relative`} dir="rtl">
       <Sidebar 
         currentView={currentView} 
-        setView={(v) => { setCurrentView(v); setIsSidebarOpen(false); }} 
+        setView={(v) => { 
+          if (v !== 'weekly-schedule') setPreselectedPatientForAppt(undefined);
+          if (v !== 'patients') setPreselectedPatientProfile(undefined);
+          setCurrentView(v); 
+          setIsSidebarOpen(false); 
+        }} 
         doctorName={doctorName} 
         isDarkMode={isDarkMode} 
         isOpen={isSidebarOpen}
         onClose={() => setIsSidebarOpen(false)}
       />
-
       <main className="flex-1 overflow-y-auto w-full">
-        <header className={`${isDarkMode ? 'bg-slate-800 border-slate-700' : 'bg-white border-slate-100 shadow-sm'} border-b px-4 lg:px-8 py-3 flex items-center justify-between sticky top-0 z-30`}>
+        <header className={`${isDarkMode ? 'bg-slate-900/80 border-slate-800' : 'bg-white border-slate-100 shadow-sm'} border-b px-4 lg:px-8 py-3 flex items-center justify-between sticky top-0 z-30 backdrop-blur-md transition-colors`}>
           <div className="flex items-center gap-3 lg:gap-6">
-            <button 
-              onClick={() => setIsSidebarOpen(true)}
-              className="lg:hidden p-2 hover:bg-slate-100 dark:hover:bg-slate-700 rounded-lg text-slate-600 dark:text-slate-300"
-            >
-              <Menu className="w-6 h-6" />
-            </button>
+            <button onClick={() => setIsSidebarOpen(true)} className={`lg:hidden p-2 ${isDarkMode ? 'hover:bg-slate-800 text-slate-300' : 'hover:bg-slate-100 text-slate-600'} rounded-lg transition-colors`}><Menu className="w-6 h-6" /></button>
             <div className="flex items-center gap-2">
-               <span className="text-lg lg:text-xl font-black">{time}</span>
-               <Clock className="w-4 h-4 lg:w-5 lg:h-5 text-teal-600" />
+              <span className={`text-lg lg:text-xl font-black ${isDarkMode ? 'text-slate-100' : 'text-slate-800'}`}>{time}</span>
+              <Clock className="w-4 h-4 lg:w-5 lg:h-5 text-teal-600" />
             </div>
+            {!isOnline && (
+              <div className="flex items-center gap-1.5 px-3 py-1 bg-amber-50 dark:bg-amber-900/30 text-amber-600 dark:text-amber-400 rounded-full border border-amber-100 dark:border-amber-900/50 animate-pulse">
+                <WifiOff className="w-4 h-4" />
+                <span className="text-[10px] font-bold">وضع غير متصل</span>
+              </div>
+            )}
           </div>
           <div className="flex items-center gap-3 lg:gap-6">
             <ThemeToggle isDarkMode={isDarkMode} onToggle={() => setIsDarkMode(!isDarkMode)} />
-            <div onClick={() => setCurrentView('settings')} className="cursor-pointer text-slate-400 hover:text-teal-500 transition-colors pr-3 lg:pr-6 border-r border-slate-200">
-               <SettingsIcon className="w-5 h-5" />
+            <div className="flex items-center gap-2">
+               <button 
+                 onClick={() => notificationService.requestPermission()}
+                 className={`p-2 rounded-full ${isDarkMode ? 'hover:bg-slate-800 text-slate-400' : 'hover:bg-slate-100 text-slate-500'} transition-all`}
+                 title="تفعيل الإشعارات"
+               >
+                 <Bell className="w-5 h-5" />
+               </button>
+               <div onClick={() => setCurrentView('settings')} className={`cursor-pointer ${isDarkMode ? 'text-slate-500 hover:text-teal-400' : 'text-slate-400 hover:text-teal-500'} transition-colors pr-3 lg:pr-6 border-r ${isDarkMode ? 'border-slate-800' : 'border-slate-200'}`}><SettingsIcon className="w-5 h-5" /></div>
             </div>
           </div>
         </header>
-
-        <div className="p-4 lg:p-10 max-w-7xl mx-auto">
-          {renderView()}
-        </div>
+        <div className="p-4 lg:p-10 max-w-7xl mx-auto">{renderView()}</div>
       </main>
     </div>
   );

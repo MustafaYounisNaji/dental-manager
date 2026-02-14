@@ -9,7 +9,10 @@ import {
   onSnapshot, 
   query,
   orderBy,
-  addDoc
+  addDoc,
+  writeBatch,
+  getDocs,
+  where
 } from "firebase/firestore";
 import { db } from "./firebase";
 import { Patient, Appointment, Transaction, LabOrder } from "../types";
@@ -51,7 +54,24 @@ export const dbService = {
     await updateDoc(ref, { ...patient });
   },
   async deletePatient(userId: string, patientId: string) {
-    await deleteDoc(doc(getRef(userId, "patients"), patientId));
+    const batch = writeBatch(db);
+    
+    // 1. Delete the patient document
+    batch.delete(doc(getRef(userId, "patients"), patientId));
+    
+    // 2. Find and delete associated records in other collections
+    const collectionsToCleanup = ["appointments", "transactions", "labOrders"];
+    
+    await Promise.all(collectionsToCleanup.map(async (collName) => {
+      const q = query(getRef(userId, collName), where("patientId", "==", patientId));
+      const snapshot = await getDocs(q);
+      snapshot.forEach((d) => {
+        batch.delete(d.ref);
+      });
+    }));
+    
+    // 3. Commit the batch
+    await batch.commit();
   },
 
   // Appointments
@@ -67,6 +87,9 @@ export const dbService = {
   async addTransaction(userId: string, tx: Transaction) {
     const ref = doc(getRef(userId, "transactions"), tx.id);
     await setDoc(ref, tx);
+  },
+  async deleteTransaction(userId: string, txId: string) {
+    await deleteDoc(doc(getRef(userId, "transactions"), txId));
   },
 
   // Lab Orders
