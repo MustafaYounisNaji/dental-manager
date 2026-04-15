@@ -60,6 +60,8 @@ const App: React.FC = () => {
   // مرجع لتتبع المواعيد القديمة ومقارنتها بالجديدة لمنع تكرار الإشعارات عند التحميل الأول
   const initialLoadRef = useRef(true);
   const prevAppointmentsCountRef = useRef(0);
+  // مرجع لتتبع المواعيد التي تم إرسال تذكير لها
+  const notifiedRemindersRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
     if (isDarkMode) {
@@ -126,6 +128,49 @@ const App: React.FC = () => {
       initialLoadRef.current = false;
     }
   }, [appointments]);
+
+  // مراقب التذكيرات: يرسل إشعاراً قبل 15 دقيقة من الموعد
+  useEffect(() => {
+    if (!user || appointments.length === 0) return;
+
+    const checkReminders = () => {
+      const now = new Date();
+      const todayStr = getLocalDateString(now);
+      
+      appointments.forEach(appt => {
+        // التحقق من أن الموعد اليوم ولم يتم التذكير به بعد وهو مؤكد أو في الانتظار
+        const reminderKey = `${appt.id}-${appt.time}`;
+        if (appt.date !== todayStr || notifiedRemindersRef.current.has(reminderKey)) return;
+        if (appt.status === 'تم' || appt.status === 'ملغي') return;
+
+        const [hours, minutes] = appt.time.split(':').map(Number);
+        const apptDate = new Date(now);
+        apptDate.setHours(hours, minutes, 0, 0);
+
+        const diffInMs = apptDate.getTime() - now.getTime();
+        const diffInMins = Math.floor(diffInMs / (1000 * 60));
+
+        // إرسال التذكير إذا كان الموعد بعد 15 دقيقة أو أقل (وليس في الماضي)
+        if (diffInMins > 0 && diffInMins <= 15) {
+          notificationService.send(
+            '⏰ تذكير بموعد قريب',
+            `المريض: ${appt.patientName}\nالموعد في تمام الساعة: ${appt.time}`
+          );
+          notifiedRemindersRef.current.add(reminderKey);
+        }
+      });
+    };
+
+    checkReminders();
+    const interval = setInterval(checkReminders, 60000); // كل دقيقة
+    return () => clearInterval(interval);
+  }, [appointments, user]);
+
+  useEffect(() => {
+    if (!user) {
+      notifiedRemindersRef.current.clear();
+    }
+  }, [user]);
 
   useEffect(() => {
     if (!user) return;
